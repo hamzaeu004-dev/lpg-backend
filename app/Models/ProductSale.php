@@ -1,0 +1,54 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\BelongsToBranch;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * A bill with only products (spare parts etc.), no gas or cylinder.
+ */
+class ProductSale extends Model
+{
+    // Branch users only see their own branch rows
+    use BelongsToBranch;
+
+    protected $fillable = [
+        'branch_id',
+        'customer_id',
+        'invoice_seq',
+        'invoice_number',
+        'sale_date',
+        'total_amount',
+        'paid_amount',
+        'payment_method',
+        'reference_no',
+        'description',
+        'user_id',
+    ];
+
+    protected $casts = [
+        'sale_date' => 'date:Y-m-d',
+    ];
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    public function customer()
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    // Products sold on this bill
+    public function productItems()
+    {
+        return $this->hasMany(SaleProductItem::class);
+    }
+}

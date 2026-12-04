@@ -1,0 +1,69 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Roles & permissions list (single source of truth)
+|--------------------------------------------------------------------------
+| Each page has a slug and the actions it supports. The permission key is
+| "{page}.{action}", e.g. "cylinder-sales.create".
+| After adding a page or action here, run: php artisan db:seed --class=RbacSeeder
+*/
+
+return [
+
+    // slug => [label, actions]
+    'pages' => [
+        'dashboard' => ['label' => 'Dashboard', 'actions' => ['view']],
+        'cylinder-sales' => ['label' => 'Cylinder Sale', 'actions' => ['view', 'create', 'update', 'delete']],
+        'gas-sales' => ['label' => 'Gas Sale', 'actions' => ['view', 'create', 'update', 'delete']],
+        'customers' => ['label' => 'Customers', 'actions' => ['view', 'create', 'update', 'delete']],
+        'customer-payments' => ['label' => 'Customer Payments & Returns', 'actions' => ['view', 'create', 'update', 'delete']],
+        // 'price' = set the price of stock saved without a price (branch users add stock, admin prices it)
+        'gas-purchases' => ['label' => 'Gas Purchase', 'actions' => ['view', 'create', 'update', 'delete', 'price']],
+        'cylinder-purchases' => ['label' => 'Cylinder Purchase', 'actions' => ['view', 'create', 'update', 'delete', 'price']],
+        'suppliers' => ['label' => 'Suppliers', 'actions' => ['view', 'create', 'update', 'delete']],
+        'supplier-payments' => ['label' => 'Supplier Payments', 'actions' => ['view', 'create', 'update', 'delete']],
+        'stock' => ['label' => 'Assets & Stock', 'actions' => ['view', 'create', 'update', 'delete']],
+        // 'sell' = sell products only (spare parts) from the Products page
+        'products' => ['label' => 'Products', 'actions' => ['view', 'create', 'update', 'delete', 'sell']],
+        'expenses' => ['label' => 'Expense', 'actions' => ['view', 'create', 'update', 'delete']],
+        'branches' => ['label' => 'Branches', 'actions' => ['view', 'create', 'update', 'delete']],
+        'reports' => ['label' => 'Reports', 'actions' => ['view']],
+        'users' => ['label' => 'Users', 'actions' => ['view', 'create', 'update', 'delete']],
+        'roles' => ['label' => 'Roles', 'actions' => ['view', 'create', 'update', 'delete']],
+    ],
+
+    // Default roles. Permissions are given only when the role is first created,
+    // so changes made later from the app are never overwritten by the seeder.
+    // '*' = every permission. 'except' removes keys or whole actions/pages.
+    'roles' => [
+        'owner' => [
+            'name' => 'Owner',
+            'description' => 'Full access to everything',
+            'is_system' => true,
+            'permissions' => '*',
+        ],
+        'manager' => [
+            'name' => 'Manager',
+            'description' => 'Runs the business: everything except deleting records and managing users/roles',
+            'is_system' => false,
+            'permissions' => '*',
+            'except_actions' => ['delete'],
+            'except_pages' => ['users', 'roles'],
+        ],
+        'salesman' => [
+            'name' => 'Salesman',
+            'description' => 'Sales counter: sells, adds customers and takes payments',
+            'is_system' => false,
+            'permissions' => [
+                'dashboard.view',
+                'cylinder-sales.view', 'cylinder-sales.create',
+                'gas-sales.view', 'gas-sales.create',
+                'customers.view', 'customers.create', 'customers.update',
+                'customer-payments.view', 'customer-payments.create',
+                'stock.view',
+                'products.view', 'products.sell',
+            ],
+        ],
+    ],
+];
