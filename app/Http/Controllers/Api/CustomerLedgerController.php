@@ -45,6 +45,7 @@ class CustomerLedgerController extends Controller
                     // Full ledger: show invoice numbers from every branch
                     'sale' => fn ($q) => $q->withoutGlobalScope('user_branch')->select('id', 'invoice_number'),
                     'gasSale' => fn ($q) => $q->withoutGlobalScope('user_branch')->select('id', 'invoice_number'),
+                    'productSale' => fn ($q) => $q->withoutGlobalScope('user_branch')->select('id', 'invoice_number'),
                 ])
                 ->where('customer_id', $customer->id)
                 ->when($filters['from'] ?? null, fn ($q, $date) => $q->whereDate('transaction_date', '>=', $date))
@@ -63,7 +64,10 @@ class CustomerLedgerController extends Controller
                     'date' => $t->transaction_date?->format('Y-m-d'),
                     'type' => $t->type,
                     'description' => $t->description,
-                    'invoice_number' => $t->sale?->invoice_number ?? $t->gasSale?->invoice_number,
+                    'invoice_number' => $t->sale?->invoice_number ?? $t->gasSale?->invoice_number ?? $t->productSale?->invoice_number,
+                    // Which bill this row belongs to, so the ledger can print it (null for a plain payment)
+                    'bill_type' => $t->sale_id ? 'cylinder' : ($t->gas_sale_id ? 'gas' : ($t->product_sale_id ? 'product' : null)),
+                    'bill_id' => $t->sale_id ?? $t->gas_sale_id ?? $t->product_sale_id,
                     'branch' => $t->branch?->name,
                     'payment_method' => $t->payment_method,
                     'reference_no' => $t->reference_no,

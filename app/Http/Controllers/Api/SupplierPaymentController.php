@@ -82,6 +82,7 @@ class SupplierPaymentController extends Controller
                 $payment = SupplierTransaction::create([
                     'supplier_id' => $validated['supplier_id'],
                     'purchase_id' => null,
+                    'branch_id' => $validated['branch_id'] ?? null,
                     'type' => 'credit',
                     'amount' => $validated['amount'],
                     'transaction_date' => $validated['payment_date'],
@@ -189,6 +190,10 @@ class SupplierPaymentController extends Controller
                     $payment->description = $validated['description'];
                 }
 
+                if (array_key_exists('branch_id', $validated)) {
+                    $payment->branch_id = $validated['branch_id'];
+                }
+
                 $payment->save();
 
                 // Increasing the amount must not create an advance
@@ -257,6 +262,14 @@ class SupplierPaymentController extends Controller
                 'status' => false,
                 'message' => 'Supplier payment not found.',
             ], 404);
+
+        } catch (ValidationException $e) {
+            // e.g. the Day Book of that day is closed
+            return response()->json([
+                'status' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
 
         } catch (Throwable $e) {
             return response()->json([

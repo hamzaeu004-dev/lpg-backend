@@ -103,9 +103,10 @@ class SaleController extends Controller
                 // 2. Calculate each item: weight from the cylinder size, price by rate type
                 $rows = $this->buildItemRows($validated['items']);
 
-                // Bill = cylinders + products sold on the same bill
+                // Bill = cylinders + products sold on the same bill + optional service charges
                 $productsAmount = $this->productStock->productsTotal($validated['products'] ?? []);
-                $totalAmount = round(collect($rows)->sum('total_price') + $productsAmount, 2);
+                $serviceCharges = round((float) ($validated['service_charges'] ?? 0), 2);
+                $totalAmount = round(collect($rows)->sum('total_price') + $productsAmount + $serviceCharges, 2);
                 $paidAmount = round((float) ($validated['paid_amount'] ?? 0), 2);
 
                 // 3. Payment cannot be more than the bill (no customer advance)
@@ -127,6 +128,8 @@ class SaleController extends Controller
                     'sale_date' => $validated['sale_date'],
                     'total_amount' => $totalAmount,
                     'products_amount' => $productsAmount,
+                    'service_charges' => $serviceCharges,
+                    'service_note' => $serviceCharges > 0 ? ($validated['service_note'] ?? null) : null,
                     'description' => $validated['description'] ?? null,
                 ]);
 
@@ -275,7 +278,18 @@ class SaleController extends Controller
                     $sale->products_amount = $this->productStock->syncBillProducts('sale_id', $sale, $validated['products'], 'edited');
                 }
 
-                $sale->total_amount = round($cylinderTotal + (float) $sale->products_amount, 2);
+                // Service charges sent: replace the old ones (0 / empty = no service)
+                if (array_key_exists('service_charges', $validated)) {
+                    $sale->service_charges = round((float) ($validated['service_charges'] ?? 0), 2);
+                }
+                if (array_key_exists('service_note', $validated)) {
+                    $sale->service_note = $validated['service_note'];
+                }
+                if ((float) $sale->service_charges <= 0) {
+                    $sale->service_note = null;
+                }
+
+                $sale->total_amount = round($cylinderTotal + (float) $sale->products_amount + (float) $sale->service_charges, 2);
 
                 if (array_key_exists('sale_date', $validated)) {
                     $sale->sale_date = $validated['sale_date'];
@@ -329,7 +343,7 @@ class SaleController extends Controller
                     );
                 } else {
                     // paid_amount = 0 removes the payment received at sale
-                    CustomerTransaction::where('sale_id', $sale->id)->where('type', 'credit')->delete();
+                    CustomerTransaction::where('sale_id', $sale->id)->where('type', 'credit')->get()->each->delete();
                 }
 
                 // No customer advance: balance must not go below zero
@@ -399,7 +413,7 @@ class SaleController extends Controller
                 $this->productStock->syncBillProducts('sale_id', $sale, [], 'deleted');
 
                 // Remove both the bill (debit) and payment at sale (credit)
-                CustomerTransaction::where('sale_id', $sale->id)->delete();
+                CustomerTransaction::where('sale_id', $sale->id)->get()->each->delete();
 
                 // sale_items has cascadeOnDelete, so items are deleted automatically
                 $sale->delete();

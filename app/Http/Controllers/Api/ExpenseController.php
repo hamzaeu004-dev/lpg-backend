@@ -9,6 +9,7 @@ use App\Models\Expense;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
@@ -86,6 +87,14 @@ class ExpenseController extends Controller
                 'data' => $expense->load('branch:id,name,code'),
             ], 201);
 
+        } catch (ValidationException $e) {
+            // e.g. the Day Book of that day is closed
+            return response()->json([
+                'status' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
+
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
@@ -139,6 +148,14 @@ class ExpenseController extends Controller
                 'message' => 'Expense not found.',
             ], 404);
 
+        } catch (ValidationException $e) {
+            // e.g. the Day Book of that day is closed
+            return response()->json([
+                'status' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
+
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
@@ -163,6 +180,14 @@ class ExpenseController extends Controller
                 'status' => false,
                 'message' => 'Expense not found.',
             ], 404);
+
+        } catch (ValidationException $e) {
+            // e.g. the Day Book of that day is closed
+            return response()->json([
+                'status' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
 
         } catch (Throwable $e) {
             return response()->json([

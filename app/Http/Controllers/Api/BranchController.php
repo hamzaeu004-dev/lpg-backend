@@ -6,11 +6,16 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Branch\StoreBranchRequest;
 use App\Http\Requests\Branch\UpdateBranchRequest;
 use App\Models\Branch;
+use App\Models\Customer;
+use App\Models\MilkEntry;
+use App\Models\MilkParty;
 use App\Models\ProductStockMovement;
 use App\Models\Purchase;
 use App\Models\Stock;
+use App\Models\StockTransfer;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class BranchController extends Controller
@@ -36,7 +41,12 @@ class BranchController extends Controller
     public function store(StoreBranchRequest $request): JsonResponse
     {
         try {
-            $branch = Branch::create($request->validated());
+            $branch = DB::transaction(function () use ($request) {
+                $branch = Branch::create($request->validated());
+                $this->keepOneMain($branch);
+
+                return $branch;
+            });
 
             return response()->json([
                 'status' => true,
@@ -81,7 +91,20 @@ class BranchController extends Controller
     {
         try {
             $branch = Branch::findOrFail($id);
-            $branch->update($request->validated());
+            $validated = $request->validated();
+
+            // There must always be a main branch: make another branch main instead of unticking this one
+            if ($branch->is_main && array_key_exists('is_main', $validated) && ! $validated['is_main']) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'This is the main branch. To change it, edit another branch and make that one main.',
+                ], 422);
+            }
+
+            DB::transaction(function () use ($branch, $validated) {
+                $branch->update($validated);
+                $this->keepOneMain($branch);
+            });
 
             return response()->json([
                 'status' => true,
@@ -109,13 +132,24 @@ class BranchController extends Controller
         try {
             $branch = Branch::findOrFail($id);
 
-            // A branch with stock or purchases cannot be deleted (its history would be lost)
-            if (Stock::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
-                || Purchase::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
-                || ProductStockMovement::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()) {
+            if ($branch->is_main) {
                 return response()->json([
                     'status' => false,
-                    'message' => 'This branch has stock or purchases and cannot be deleted. Deactivate it instead.',
+                    'message' => 'The main branch cannot be deleted.',
+                ], 422);
+            }
+
+            // A branch with stock, purchases or customers cannot be deleted (its history would be lost)
+            if (Stock::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
+                || Purchase::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
+                || ProductStockMovement::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
+                || StockTransfer::where('from_branch_id', $branch->id)->orWhere('to_branch_id', $branch->id)->exists()
+                || MilkParty::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
+                || MilkEntry::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
+                || Customer::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'This branch has stock, purchases, customers or milk records and cannot be deleted. Deactivate it instead.',
                 ], 422);
             }
 
@@ -138,6 +172,14 @@ class BranchController extends Controller
                 'message' => 'Unable to delete branch.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
+        }
+    }
+
+    /** Only one main branch: when this one is main, the others are not */
+    private function keepOneMain(Branch $branch): void
+    {
+        if ($branch->is_main) {
+            Branch::where('id', '!=', $branch->id)->where('is_main', true)->update(['is_main' => false]);
         }
     }
 }

@@ -4,6 +4,7 @@ namespace App\Http\Requests\Sale;
 
 use App\Models\CustomerTransaction;
 use App\Models\SaleItem;
+use App\Models\Customer;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -19,7 +20,7 @@ class StoreSaleRequest extends FormRequest
         return [
             // Only active branches and customers can be used for new sales
             'branch_id' => ['required', Rule::exists('branches', 'id')->where('status', true)],
-            'customer_id' => ['required', Rule::exists('customers', 'id')->where('status', true)],
+            'customer_id' => ['required', Customer::inBranchRule($this->input('branch_id'), true)],
             'sale_date' => 'required|date',
             'description' => 'nullable|string',
 
@@ -37,6 +38,9 @@ class StoreSaleRequest extends FormRequest
             'items.*.empty_regulator_number' => 'nullable|integer|in:20,22',
 
             // Products sold on the same bill (optional). If sent, they replace the old products ([] removes all).
+            // Optional service / repair charges on the same bill
+            'service_charges' => 'nullable|numeric|min:0',
+            'service_note' => 'nullable|string|max:255',
             'products' => 'sometimes|array',
             'products.*.product_id' => 'required|distinct|exists:products,id',
             'products.*.quantity' => 'required|integer|min:1',
@@ -58,7 +62,7 @@ class StoreSaleRequest extends FormRequest
         return [
             'products.*.product_id.distinct' => 'The same product is added twice. Increase the quantity instead.',
             'branch_id.exists' => 'The selected branch does not exist or is inactive.',
-            'customer_id.exists' => 'The selected customer does not exist or is inactive.',
+            'customer_id.exists' => 'This customer does not belong to the selected branch or is inactive.',
             'items.*.empty_returned.lte' => 'Empty cylinders returned cannot be more than the quantity sold.',
         ];
     }

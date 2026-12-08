@@ -25,6 +25,8 @@ class UpdateCustomerRequest extends FormRequest
     public function rules(): array
     {
         return [
+            // Admin can move a customer to another branch
+            'branch_id' => ['sometimes', 'required', Rule::exists('branches', 'id')],
             'name' => 'sometimes|required|string|max:255',
             'type' => ['sometimes', 'required', Rule::in(Customer::TYPES)],
             'phone' => ['sometimes', 'required', 'string', 'max:20', Rule::unique('customers', 'phone')->ignore($this->route('id'))],
@@ -35,13 +37,15 @@ class UpdateCustomerRequest extends FormRequest
             'issued_cylinders' => 'sometimes|integer|min:0',
             'security_deposit' => 'sometimes|numeric|min:0',
             'status' => 'sometimes|boolean',
+            // Change the old dues (0 removes them)
+            'opening_balance' => 'sometimes|nullable|numeric|min:0',
         ];
     }
 
     public function messages(): array
     {
         return [
-            'phone.unique' => 'This phone number is already registered to another customer.',
+            'phone.unique' => 'This phone number is already registered to another customer (maybe in another branch).',
         ];
     }
 }

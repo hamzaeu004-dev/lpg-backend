@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Link khata entries to a gas sale (for registered customers buying loose gas).
+     * Link ledger entries to a gas sale (for registered customers buying loose gas).
      */
     public function up(): void
     {

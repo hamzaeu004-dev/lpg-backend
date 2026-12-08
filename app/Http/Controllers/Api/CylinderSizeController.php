@@ -20,14 +20,14 @@ class CylinderSizeController extends Controller
         try {
             return response()->json([
                 'status' => true,
-                'message' => 'Cylinder sizes retrieved successfully.',
+                'message' => 'Cylinder weights retrieved successfully.',
                 'data' => CylinderSize::orderBy('weight')->get(),
             ], 200);
 
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to fetch cylinder sizes.',
+                'message' => 'Unable to fetch cylinder weights.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
@@ -40,14 +40,14 @@ class CylinderSizeController extends Controller
 
             return response()->json([
                 'status' => true,
-                'message' => 'Cylinder size created successfully.',
+                'message' => 'Cylinder weight created successfully.',
                 'data' => $cylinderSize->fresh(),
             ], 201);
 
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to create cylinder size.',
+                'message' => 'Unable to create cylinder weight.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
@@ -58,20 +58,20 @@ class CylinderSizeController extends Controller
         try {
             return response()->json([
                 'status' => true,
-                'message' => 'Cylinder size retrieved successfully.',
+                'message' => 'Cylinder weight retrieved successfully.',
                 'data' => CylinderSize::findOrFail($id),
             ], 200);
 
         } catch (ModelNotFoundException $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Cylinder size not found.',
+                'message' => 'Cylinder weight not found.',
             ], 404);
 
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to fetch cylinder size.',
+                'message' => 'Unable to fetch cylinder weight.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
@@ -85,20 +85,20 @@ class CylinderSizeController extends Controller
 
             return response()->json([
                 'status' => true,
-                'message' => 'Cylinder size updated successfully.',
+                'message' => 'Cylinder weight updated successfully.',
                 'data' => $cylinderSize,
             ], 200);
 
         } catch (ModelNotFoundException $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Cylinder size not found.',
+                'message' => 'Cylinder weight not found.',
             ], 404);
 
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to update cylinder size.',
+                'message' => 'Unable to update cylinder weight.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
@@ -117,7 +117,7 @@ class CylinderSizeController extends Controller
             if ($inUse) {
                 return response()->json([
                     'status' => false,
-                    'message' => 'This cylinder size is used in stock, purchases or sales and cannot be deleted. Deactivate it instead.',
+                    'message' => 'This cylinder weight is used in stock, purchases or sales and cannot be deleted. Deactivate it instead.',
                 ], 422);
             }
 
@@ -125,19 +125,19 @@ class CylinderSizeController extends Controller
 
             return response()->json([
                 'status' => true,
-                'message' => 'Cylinder size deleted successfully.',
+                'message' => 'Cylinder weight deleted successfully.',
             ], 200);
 
         } catch (ModelNotFoundException $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Cylinder size not found.',
+                'message' => 'Cylinder weight not found.',
             ], 404);
 
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to delete cylinder size.',
+                'message' => 'Unable to delete cylinder weight.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }

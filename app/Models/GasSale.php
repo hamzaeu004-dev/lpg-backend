@@ -3,12 +3,16 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToBranch;
+use App\Models\Concerns\LockedByDayBook;
 use Illuminate\Database\Eloquent\Model;
 
 class GasSale extends Model
 {
     // Branch users only see their own branch rows
-    use BelongsToBranch;
+    use BelongsToBranch, LockedByDayBook;
+
+    // Closed (sent / approved) day book days cannot be changed
+    protected $dayBookDateColumn = 'sale_date';
 
     protected $fillable = [
         'branch_id',
@@ -20,6 +24,8 @@ class GasSale extends Model
         'rate',
         'total_amount',
         'products_amount',
+        'service_charges',   // optional service / repair charges on this bill
+        'service_note',
         'paid_amount',
         'payment_method',
         'reference_no',

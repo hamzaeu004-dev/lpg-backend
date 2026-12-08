@@ -19,7 +19,7 @@ class StoreProductSaleRequest extends FormRequest
         return [
             'branch_id' => ['required', Rule::exists('branches', 'id')->where('status', true)],
             // Optional: empty = walk-in (pays in full), set = registered customer (ledger allowed)
-            'customer_id' => ['nullable', Rule::exists('customers', 'id')->where('status', true)],
+            'customer_id' => ['nullable', Customer::inBranchRule($this->input('branch_id'), true)],
 
             // Or register the walk-in right here (name + phone) so the sale can go to their ledger
             'new_customer' => 'nullable|array|prohibits:customer_id',
@@ -55,9 +55,9 @@ class StoreProductSaleRequest extends FormRequest
             'products.min' => 'Add at least one product.',
             'products.*.product_id.distinct' => 'The same product is added twice. Increase the quantity instead.',
             'branch_id.exists' => 'The selected branch does not exist or is inactive.',
-            'customer_id.exists' => 'The selected customer does not exist or is inactive.',
+            'customer_id.exists' => 'This customer does not belong to the selected branch or is inactive.',
             'new_customer.prohibits' => 'Send either customer_id or new_customer, not both.',
-            'new_customer.phone.unique' => 'This phone number is already registered. Select that customer instead.',
+            'new_customer.phone.unique' => 'This phone number is already registered (maybe in another branch). Select that customer instead.',
         ];
     }
 }

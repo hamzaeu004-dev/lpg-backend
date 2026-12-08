@@ -44,6 +44,7 @@ class ProductSaleController extends Controller
                 // Walk-in registered on the spot: create the customer first, then the sale goes to their ledger
                 if (! empty($validated['new_customer'])) {
                     $customerId = Customer::create([
+                        'branch_id' => $branch->id,   // the customer belongs to the branch that sold
                         'name' => $validated['new_customer']['name'],
                         'phone' => $validated['new_customer']['phone'],
                         'type' => $validated['new_customer']['type'] ?? 'domestic',

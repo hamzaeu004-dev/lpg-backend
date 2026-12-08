@@ -9,8 +9,9 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Creates the permission list and the default roles from config/rbac.php.
- * Safe to run again: it adds new permissions/roles but never changes the
- * permissions of a role that already exists (those are managed from the app).
+ * Safe to run again: it adds new permissions/roles. A role that already exists keeps the
+ * permissions set from the app; it only gets a permission that is brand new (created in this run)
+ * and is in that role's default list, e.g. a new page added in config/rbac.php.
  *
  *   php artisan db:seed --class=RbacSeeder
  */
@@ -21,9 +22,10 @@ class RbacSeeder extends Seeder
         DB::transaction(function () {
             // 1. Permissions: one row per page + action
             $order = 0;
+            $newKeys = []; // permissions created in this run
             foreach (config('rbac.pages') as $page => $info) {
                 foreach ($info['actions'] as $action) {
-                    Permission::updateOrCreate(
+                    $permission = Permission::updateOrCreate(
                         ['key' => "{$page}.{$action}"],
                         [
                             'page' => $page,
@@ -32,6 +34,10 @@ class RbacSeeder extends Seeder
                             'sort_order' => $order++,
                         ]
                     );
+
+                    if ($permission->wasRecentlyCreated) {
+                        $newKeys[] = $permission->key;
+                    }
                 }
             }
 
@@ -56,20 +62,25 @@ class RbacSeeder extends Seeder
                     continue;
                 }
 
-                if (! $role->wasRecentlyCreated) {
-                    continue;
-                }
-
+                // The role's default permissions from the config
                 if ($info['permissions'] === '*') {
-                    $ids = $allPermissions
+                    $defaults = $allPermissions
                         ->reject(fn ($p) => in_array($p->action, $info['except_actions'] ?? []))
-                        ->reject(fn ($p) => in_array($p->page, $info['except_pages'] ?? []))
-                        ->pluck('id');
+                        ->reject(fn ($p) => in_array($p->page, $info['except_pages'] ?? []));
                 } else {
-                    $ids = $allPermissions->whereIn('key', $info['permissions'])->pluck('id');
+                    $defaults = $allPermissions->whereIn('key', $info['permissions']);
                 }
 
-                $role->permissions()->sync($ids);
+                if ($role->wasRecentlyCreated) {
+                    $role->permissions()->sync($defaults->pluck('id'));
+                } else {
+                    // Existing role: add only brand-new permissions from its defaults, keep everything else as set in the app
+                    $add = $defaults->whereIn('key', $newKeys)->pluck('id');
+                    if ($add->isNotEmpty()) {
+                        $role->permissions()->syncWithoutDetaching($add);
+                    }
+                }
+                $role->forgetPermissionCache();
             }
         });
 

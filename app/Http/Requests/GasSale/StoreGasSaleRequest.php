@@ -19,7 +19,7 @@ class StoreGasSaleRequest extends FormRequest
         return [
             'branch_id' => ['required', Rule::exists('branches', 'id')->where('status', true)],
             // Optional: empty = unregistered walk-in, set = registered customer (ledger allowed)
-            'customer_id' => ['nullable', Rule::exists('customers', 'id')->where('status', true)],
+            'customer_id' => ['nullable', Customer::inBranchRule($this->input('branch_id'), true)],
 
             // Or register the walk-in right here (name + phone) so the sale can go to their ledger
             'new_customer' => 'nullable|array|prohibits:customer_id',
@@ -34,6 +34,9 @@ class StoreGasSaleRequest extends FormRequest
             'description' => 'nullable|string',
 
             // Products sold on the same bill (optional). If sent, they replace the old products ([] removes all).
+            // Optional service / repair charges on the same bill
+            'service_charges' => 'nullable|numeric|min:0',
+            'service_note' => 'nullable|string|max:255',
             'products' => 'sometimes|array',
             'products.*.product_id' => 'required|distinct|exists:products,id',
             'products.*.quantity' => 'required|integer|min:1',
@@ -56,9 +59,9 @@ class StoreGasSaleRequest extends FormRequest
         return [
             'products.*.product_id.distinct' => 'The same product is added twice. Increase the quantity instead.',
             'branch_id.exists' => 'The selected branch does not exist or is inactive.',
-            'customer_id.exists' => 'The selected customer does not exist or is inactive.',
+            'customer_id.exists' => 'This customer does not belong to the selected branch or is inactive.',
             'new_customer.prohibits' => 'Send either customer_id or new_customer, not both.',
-            'new_customer.phone.unique' => 'This phone number is already registered. Select that customer instead.',
+            'new_customer.phone.unique' => 'This phone number is already registered (maybe in another branch). Select that customer instead.',
         ];
     }
 }

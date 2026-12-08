@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\PurchaseController;
 use App\Http\Controllers\Api\SupplierPaymentController;
 use App\Http\Controllers\Api\SupplierLedgerController;
 use App\Http\Controllers\Api\StockController;
+use App\Http\Controllers\Api\StockTransferController;
 use App\Http\Controllers\Api\BranchController;
 use App\Http\Controllers\Api\SaleController;
 use App\Http\Controllers\Api\GasSaleController;
@@ -27,6 +28,10 @@ use App\Http\Controllers\Api\ProductSaleController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\RoleController;
+use App\Http\Controllers\Api\DayBookController;
+use App\Http\Controllers\Api\MilkEntryController;
+use App\Http\Controllers\Api\MilkPartyController;
+use App\Http\Controllers\Api\MilkReportController;
 
 /*
 | Permissions: ->middleware('permission:page.action'). Pages and actions are listed in config/rbac.php.
@@ -110,6 +115,15 @@ Route::prefix('supplier-payments')->controller(SupplierPaymentController::class)
 
 Route::prefix('supplier-ledger')->controller(SupplierLedgerController::class)->group(function () {
     Route::get('/show/{id}', 'show')->middleware('permission:suppliers.view');
+});
+
+// Cylinder transfer between branches: one sends, the other receives or rejects
+Route::prefix('stock-transfers')->controller(StockTransferController::class)->group(function () {
+    Route::get('/', 'index')->middleware('permission:stock.view|stock.transfer');
+    Route::post('/store', 'store')->middleware('permission:stock.transfer');
+    Route::post('/receive/{id}', 'close')->defaults('status', 'received')->middleware('permission:stock.transfer');
+    Route::post('/reject/{id}', 'close')->defaults('status', 'rejected')->middleware('permission:stock.transfer');
+    Route::post('/cancel/{id}', 'close')->defaults('status', 'cancelled')->middleware('permission:stock.transfer');
 });
 
 Route::prefix('stocks')->controller(StockController::class)->group(function () {
@@ -221,6 +235,49 @@ Route::prefix('roles')->controller(RoleController::class)->group(function () {
     Route::get('/show/{id}', 'show')->middleware('permission:roles.view');
     Route::put('/update/{id}', 'update')->middleware('permission:roles.update');
     Route::delete('/delete/{id}', 'destroy')->middleware('permission:roles.delete');
+});
+
+// Day Book: the branch closes the day and sends it, the manager approves or sends it back (shown on the dashboard)
+Route::prefix('day-book')->controller(DayBookController::class)->group(function () {
+    Route::get('/', 'index')->middleware('permission:day-book.view|day-book.approve');
+    Route::post('/send', 'send')->middleware('permission:day-book.close');
+    Route::get('/list', 'list')->middleware('permission:day-book.view|day-book.approve');
+    Route::get('/show/{id}', 'show')->middleware('permission:day-book.view|day-book.approve');
+    Route::post('/approve/{id}', 'approve')->middleware('permission:day-book.approve');
+    Route::post('/review/{id}', 'review')->middleware('permission:day-book.approve');
+    // Main branch only: open a closed day again
+    Route::post('/reopen/{id}', 'reopen')->middleware('permission:day-book.approve');
+    Route::get('/notifications', 'notifications')->middleware('permission:day-book.view|day-book.close|day-book.approve');
+});
+
+// ---------- Milk (separate business, same cash drawer) ----------
+// Purchase, sale and waste share one controller; customers and suppliers share another
+Route::prefix('milk')->group(function () {
+    foreach (['sales' => ['sale', 'milk-sales'], 'purchases' => ['purchase', 'milk-purchases'], 'wastes' => ['waste', 'milk-sales']] as $path => [$kind, $page]) {
+        Route::prefix($path)->controller(MilkEntryController::class)->group(function () use ($kind, $page) {
+            Route::get('/', 'index')->defaults('kind', $kind)->middleware("permission:$page.view");
+            Route::post('/store', 'store')->defaults('kind', $kind)->middleware("permission:$page.create");
+            Route::put('/update/{id}', 'update')->defaults('kind', $kind)->middleware("permission:$page.update");
+            Route::delete('/delete/{id}', 'destroy')->defaults('kind', $kind)->middleware("permission:$page.delete");
+        });
+    }
+
+    foreach (['customers' => ['customer', 'milk-sales'], 'suppliers' => ['supplier', 'milk-purchases']] as $path => [$type, $page]) {
+        Route::prefix($path)->controller(MilkPartyController::class)->group(function () use ($type, $page) {
+            Route::get('/', 'index')->defaults('type', $type)->middleware("permission:$page.view");
+            Route::post('/store', 'store')->defaults('type', $type)->middleware("permission:$page.create");
+            Route::put('/update/{id}', 'update')->defaults('type', $type)->middleware("permission:$page.update");
+            Route::delete('/delete/{id}', 'destroy')->defaults('type', $type)->middleware("permission:$page.delete");
+            Route::get('/ledger/{id}', 'ledger')->defaults('type', $type)->middleware("permission:$page.view");
+            Route::post('/payment/{id}', 'pay')->defaults('type', $type)->middleware("permission:$page.create");
+            Route::delete('/payment/{id}', 'deletePayment')->defaults('type', $type)->middleware("permission:$page.delete");
+        });
+    }
+
+    Route::get('/rates', [MilkReportController::class, 'rates'])->middleware('permission:milk-sales.view');
+    Route::post('/rates', [MilkReportController::class, 'saveRates'])->middleware('permission:milk-sales.update');
+    // Shows purchase cost and profit, so it goes with the purchase permission
+    Route::get('/report', [MilkReportController::class, 'index'])->middleware('permission:milk-purchases.view');
 });
 
 // Dashboard and reports (read only)

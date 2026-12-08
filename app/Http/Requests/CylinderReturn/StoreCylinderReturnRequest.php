@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\CylinderReturn;
 
+use App\Models\Customer;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreCylinderReturnRequest extends FormRequest
@@ -14,13 +15,20 @@ class StoreCylinderReturnRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'customer_id' => 'required|exists:customers,id',
+            'customer_id' => ['required', Customer::inBranchRule($this->input('branch_id'))],
             'branch_id' => 'required|exists:branches,id',   // branch that receives the empties
             'cylinder_size_id' => 'required|exists:cylinder_sizes,id',
             'regulator_number' => 'required|integer|in:20,22',
             'quantity' => 'required|integer|min:1',
             'return_date' => 'required|date',
             'description' => 'nullable|string|max:255',
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'customer_id.exists' => 'This customer does not belong to the selected branch.',
         ];
     }
 }

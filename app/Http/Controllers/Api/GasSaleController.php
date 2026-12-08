@@ -100,6 +100,7 @@ class GasSaleController extends Controller
                 // Walk-in registered on the spot: create the customer first, then the sale goes to their ledger
                 if (! empty($validated['new_customer'])) {
                     $customerId = Customer::create([
+                        'branch_id' => $branch->id,   // the customer belongs to the branch that sold
                         'name' => $validated['new_customer']['name'],
                         'phone' => $validated['new_customer']['phone'],
                         'type' => $validated['new_customer']['type'] ?? 'domestic',
@@ -112,16 +113,17 @@ class GasSaleController extends Controller
                     $this->ledger->lockCustomer($customerId);
                 }
 
-                // Bill = gas + products sold on the same bill
+                // Bill = gas + products sold on the same bill + optional service charges
                 $productsAmount = $this->productStock->productsTotal($validated['products'] ?? []);
+                $serviceCharges = round((float) ($validated['service_charges'] ?? 0), 2);
 
-                if ((float) $validated['quantity_kg'] <= 0 && $productsAmount <= 0 && empty($validated['products'])) {
+                if ((float) $validated['quantity_kg'] <= 0 && empty($validated['products']) && $serviceCharges <= 0) {
                     throw ValidationException::withMessages([
-                        'quantity_kg' => 'Enter the gas quantity or add a product.',
+                        'quantity_kg' => 'Enter the gas quantity, add a product or add service charges.',
                     ]);
                 }
 
-                $totalAmount = round($validated['quantity_kg'] * $validated['rate'] + $productsAmount, 2);
+                $totalAmount = round($validated['quantity_kg'] * $validated['rate'] + $productsAmount + $serviceCharges, 2);
 
                 // Walk-in pays in full; a customer may pay part (but not more than the bill)
                 $paidAmount = $customerId ? round((float) ($validated['paid_amount'] ?? 0), 2) : $totalAmount;
@@ -146,6 +148,8 @@ class GasSaleController extends Controller
                     'rate' => $validated['rate'],
                     'total_amount' => $totalAmount,
                     'products_amount' => $productsAmount,
+                    'service_charges' => $serviceCharges,
+                    'service_note' => $serviceCharges > 0 ? ($validated['service_note'] ?? null) : null,
                     'paid_amount' => $paidAmount,
                     'payment_method' => $paidAmount > 0 ? $validated['payment_method'] : null,
                     'reference_no' => $paidAmount > 0 ? ($validated['reference_no'] ?? null) : null,
@@ -275,13 +279,24 @@ class GasSaleController extends Controller
                     $gasSale->products_amount = $this->productStock->syncBillProducts('gas_sale_id', $gasSale, $validated['products'], 'edited');
                 }
 
-                if ((float) $gasSale->quantity_kg <= 0 && ! $gasSale->productItems()->exists()) {
+                // Service charges sent: replace the old ones (0 / empty = no service)
+                if (array_key_exists('service_charges', $validated)) {
+                    $gasSale->service_charges = round((float) ($validated['service_charges'] ?? 0), 2);
+                }
+                if (array_key_exists('service_note', $validated)) {
+                    $gasSale->service_note = $validated['service_note'];
+                }
+                if ((float) $gasSale->service_charges <= 0) {
+                    $gasSale->service_note = null;
+                }
+
+                if ((float) $gasSale->quantity_kg <= 0 && ! $gasSale->productItems()->exists() && (float) $gasSale->service_charges <= 0) {
                     throw ValidationException::withMessages([
-                        'quantity_kg' => 'Enter the gas quantity or add a product.',
+                        'quantity_kg' => 'Enter the gas quantity, add a product or add service charges.',
                     ]);
                 }
 
-                $gasSale->total_amount = round($gasSale->quantity_kg * $gasSale->rate + (float) $gasSale->products_amount, 2);
+                $gasSale->total_amount = round($gasSale->quantity_kg * $gasSale->rate + (float) $gasSale->products_amount + (float) $gasSale->service_charges, 2);
 
                 if (array_key_exists('sale_date', $validated)) {
                     $gasSale->sale_date = $validated['sale_date'];
@@ -345,7 +360,7 @@ class GasSaleController extends Controller
                             ]
                         );
                     } else {
-                        CustomerTransaction::where('gas_sale_id', $gasSale->id)->where('type', 'credit')->delete();
+                        CustomerTransaction::where('gas_sale_id', $gasSale->id)->where('type', 'credit')->get()->each->delete();
                     }
 
                     // No customer advance
@@ -402,7 +417,7 @@ class GasSaleController extends Controller
 
                 if ($gasSale->customer_id) {
                     $this->ledger->lockCustomer($gasSale->customer_id);
-                    CustomerTransaction::where('gas_sale_id', $gasSale->id)->delete();
+                    CustomerTransaction::where('gas_sale_id', $gasSale->id)->get()->each->delete();
                 }
 
                 $gasSale->delete();

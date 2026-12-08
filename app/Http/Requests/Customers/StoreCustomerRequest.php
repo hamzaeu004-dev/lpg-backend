@@ -25,6 +25,8 @@ class StoreCustomerRequest extends FormRequest
     public function rules(): array
     {
         return [
+            // Branch users always get their own branch (UseUserBranch middleware); admin picks one
+            'branch_id' => ['required', Rule::exists('branches', 'id')->where('status', true)],
             'name' => 'required|string|max:255',
             'type' => ['required', Rule::in(Customer::TYPES)],   // domestic or commercial
             'phone' => 'required|string|max:20|unique:customers,phone',   // one ledger per phone number
@@ -35,13 +37,16 @@ class StoreCustomerRequest extends FormRequest
             'issued_cylinders' => 'sometimes|integer|min:0',
             'security_deposit' => 'sometimes|numeric|min:0',
             'status' => 'sometimes|boolean',
+            // Old dues from before the software (manual records); 0 / empty = none
+            'opening_balance' => 'nullable|numeric|min:0',
         ];
     }
 
     public function messages(): array
     {
         return [
-            'phone.unique' => 'This phone number is already registered to another customer.',
+            'branch_id.required' => 'Select the branch of this customer.',
+            'phone.unique' => 'This phone number is already registered to another customer (maybe in another branch).',
         ];
     }
 }

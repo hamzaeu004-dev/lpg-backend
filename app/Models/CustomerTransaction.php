@@ -2,10 +2,23 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\LockedByDayBook;
 use Illuminate\Database\Eloquent\Model;
 
 class CustomerTransaction extends Model
 {
+    use LockedByDayBook;
+
+    // Only payments (credit rows) are cash; a closed (sent / approved) day book day cannot be changed
+    protected $dayBookDateColumn = 'transaction_date';
+
+    public function countsInDayBook(bool $original = false): bool
+    {
+        $get = fn ($key) => $original ? $this->getOriginal($key) : $this->getAttribute($key);
+
+        return $get('type') === 'credit' && ! $get('is_opening');
+    }
+
     // Same payment methods as supplier payments
     public const PAYMENT_METHODS = SupplierTransaction::PAYMENT_METHODS;
 
@@ -21,11 +34,13 @@ class CustomerTransaction extends Model
         'payment_method',
         'reference_no',
         'description',
+        'is_opening',
     ];
 
     protected $casts = [
         'transaction_date' => 'date:Y-m-d',
         'amount' => 'decimal:2',
+        'is_opening' => 'boolean',
     ];
 
     /**
@@ -57,5 +72,10 @@ class CustomerTransaction extends Model
     public function gasSale()
     {
         return $this->belongsTo(GasSale::class);
+    }
+
+    public function productSale()
+    {
+        return $this->belongsTo(ProductSale::class);
     }
 }

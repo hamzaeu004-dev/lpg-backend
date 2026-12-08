@@ -32,6 +32,7 @@ class UpdateBranchRequest extends FormRequest
             'phone' => 'nullable|string|max:20',
             'address' => 'nullable|string',
             'status' => 'sometimes|boolean',
+            'is_main' => 'sometimes|boolean',
         ];
     }
 }

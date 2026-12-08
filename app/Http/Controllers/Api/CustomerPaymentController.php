@@ -264,6 +264,14 @@ class CustomerPaymentController extends Controller
                 'message' => 'Customer payment not found.',
             ], 404);
 
+        } catch (ValidationException $e) {
+            // e.g. the Day Book of that day is closed
+            return response()->json([
+                'status' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
+
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,

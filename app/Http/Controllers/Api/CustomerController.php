@@ -15,6 +15,8 @@ use App\Services\CustomerLedgerService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Rule;
 use Throwable;
 
@@ -25,8 +27,9 @@ class CustomerController extends Controller
     }
 
     /**
-     * Optional filters: /api/customers?type=commercial&month=2026-12
+     * Optional filters: /api/customers?type=commercial&month=2026-12&branch_id=2
      * month = which month to count cylinders for (default: current month).
+     * branch_id = one branch's customers (a branch user always gets only their own branch).
      */
     public function index(Request $request): JsonResponse
     {
@@ -34,6 +37,7 @@ class CustomerController extends Controller
         $filters = $request->validate([
             'type' => ['nullable', Rule::in(Customer::TYPES)],
             'month' => 'nullable|date_format:Y-m',
+            'branch_id' => 'nullable|exists:branches,id',
         ]);
 
         try {
@@ -67,9 +71,12 @@ class CustomerController extends Controller
                     'not_returned_at_sale' => $notReturnedAtSale,
                     'returned_later' => $returnedLater,
                 ])
+                ->with('branch:id,name')
                 ->when($filters['type'] ?? null, fn ($q, $type) => $q->where('type', $type))
+                ->when($filters['branch_id'] ?? null, fn ($q, $id) => $q->where('customers.branch_id', $id))
                 ->withSum(['transactions as total_debit' => fn ($q) => $q->where('type', 'debit')], 'amount')
                 ->withSum(['transactions as total_credit' => fn ($q) => $q->where('type', 'credit')], 'amount')
+                ->withSum(['transactions as opening_balance' => fn ($q) => $q->where('is_opening', true)], 'amount')
                 ->latest()
                 ->get()
                 ->each(function ($customer) {
@@ -78,6 +85,7 @@ class CustomerController extends Controller
                         round((float) $customer->total_debit - (float) $customer->total_credit, 2)
                     );
                     unset($customer->total_debit, $customer->total_credit);
+                    $customer->opening_balance = round((float) $customer->opening_balance, 2);
                     $customer->cylinders_home = (int) $customer->cylinders_home;
                     $customer->cylinders_shop = (int) $customer->cylinders_shop;
 
@@ -145,7 +153,16 @@ class CustomerController extends Controller
                 $data['security_deposit'] = 0;
             }
 
-            $customer = Customer::create($data);
+            // Old dues are a ledger entry, not a customer column
+            $openingBalance = round((float) ($data['opening_balance'] ?? 0), 2);
+            unset($data['opening_balance']);
+
+            $customer = DB::transaction(function () use ($data, $openingBalance) {
+                $customer = Customer::create($data);
+                $this->setOpeningBalance($customer, $openingBalance);
+
+                return $customer;
+            });
 
             return response()->json([
                 'status' => true,
@@ -206,7 +223,20 @@ class CustomerController extends Controller
                 $data['security_deposit'] = 0;
             }
 
-            $customer->update($data);
+            $hasOpening = array_key_exists('opening_balance', $data);
+            $openingBalance = round((float) ($data['opening_balance'] ?? 0), 2);
+            unset($data['opening_balance']);
+
+            DB::transaction(function () use ($customer, $data, $hasOpening, $openingBalance) {
+                $customer->update($data);
+
+                if ($hasOpening) {
+                    $this->ledger->lockCustomer($customer->id);
+                    $this->setOpeningBalance($customer, $openingBalance);
+                    // Payments already taken against the old dues: lowering them must not create an advance
+                    $this->ledger->ensureNotNegative($customer->id, 'opening_balance');
+                }
+            });
 
             return response()->json([
                 'status' => true,
@@ -219,6 +249,13 @@ class CustomerController extends Controller
                 'status' => false,
                 'message' => 'Customer not found.',
             ], 404);
+
+        } catch (ValidationException $e) {
+            return response()->json([
+                'status' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
 
         } catch (Throwable $e) {
             return response()->json([
@@ -262,5 +299,28 @@ class CustomerController extends Controller
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
+    }
+
+    /**
+     * Old dues from before the software: one debit row (is_opening) in the customer ledger.
+     * 0 removes it. Call inside a DB transaction.
+     */
+    private function setOpeningBalance(Customer $customer, float $amount): void
+    {
+        if ($amount <= 0) {
+            CustomerTransaction::where('customer_id', $customer->id)->where('is_opening', true)->delete();
+
+            return;
+        }
+
+        CustomerTransaction::updateOrCreate(
+            ['customer_id' => $customer->id, 'is_opening' => true],
+            [
+                'type' => 'debit',
+                'amount' => $amount,
+                'transaction_date' => $customer->created_at?->toDateString() ?? now()->toDateString(),
+                'description' => 'Opening balance (old dues)',
+            ]
+        );
     }
 }

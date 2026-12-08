@@ -299,7 +299,7 @@ class PurchaseController extends Controller
                     // paid_amount = 0 removes the payment made at purchase
                     SupplierTransaction::where('purchase_id', $purchase->id)
                         ->where('type', 'credit')
-                        ->delete();
+                        ->get()->each->delete();
                 }
 
                 // Advance payment is not allowed: supplier balance must not go below zero
@@ -452,7 +452,7 @@ class PurchaseController extends Controller
                 }
 
                 // Remove both the debit (bill) and credit (payment at purchase) of this purchase
-                SupplierTransaction::where('purchase_id', $purchase->id)->delete();
+                SupplierTransaction::where('purchase_id', $purchase->id)->get()->each->delete();
 
                 // purchase_items has cascadeOnDelete, so items are deleted automatically
                 $purchase->delete();

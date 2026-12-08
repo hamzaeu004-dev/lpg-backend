@@ -25,6 +25,7 @@ class UpdateSupplierPaymentRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'branch_id' => 'sometimes|nullable|exists:branches,id',
             'amount' => 'sometimes|required|numeric|min:0.01',
             'payment_date' => 'sometimes|required|date',
             'payment_method' => ['sometimes', 'required', Rule::in(SupplierTransaction::PAYMENT_METHODS)],

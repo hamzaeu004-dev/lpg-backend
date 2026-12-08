@@ -151,7 +151,9 @@ class StockService
      */
     public function adjust(int $branchId, int $cylinderSizeId, int $regulatorNumber, int $filledChange, int $emptyChange): Stock
     {
-        $stock = Stock::where('branch_id', $branchId)
+        // Without the user's branch filter: rejecting a transfer gives cylinders back to the other branch
+        $stock = Stock::withoutGlobalScope('user_branch')
+            ->where('branch_id', $branchId)
             ->where('cylinder_size_id', $cylinderSizeId)
             ->where('regulator_number', $regulatorNumber)
             ->lockForUpdate()
@@ -196,7 +198,7 @@ class StockService
     {
         $size = CylinderSize::find($cylinderSizeId);
         // Add the weight only when the name does not already have it (e.g. "Domestic" vs "15kg")
-        $name = ! $size ? "Size #{$cylinderSizeId}"
+        $name = ! $size ? "Cylinder #{$cylinderSizeId}"
             : (preg_match('/\d/', $size->name) ? $size->name : $size->name.' '.(float) $size->weight.' kg');
 
         return "{$name} (reg {$regulatorNumber})";

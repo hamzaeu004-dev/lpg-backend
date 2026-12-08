@@ -85,7 +85,7 @@ class CylinderReturnController extends Controller
 
                 if ($validated['quantity'] > $pending) {
                     throw ValidationException::withMessages([
-                        'quantity' => "The customer has only {$pending} pending empty cylinder(s) of this size and regulator.",
+                        'quantity' => "The customer has only {$pending} pending empty cylinder(s) of this weight and regulator.",
                     ]);
                 }
 

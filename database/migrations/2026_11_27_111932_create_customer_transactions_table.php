@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Customer account (khata).
+     * Customer account (ledger).
      * debit  = sale bill (customer owes us more)
      * credit = payment received (customer owes us less)
      * Sale links (sale_id / gas_sale_id) are added with the sales tables in the next steps.

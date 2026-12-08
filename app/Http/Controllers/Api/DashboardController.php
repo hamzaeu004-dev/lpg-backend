@@ -9,6 +9,8 @@ use App\Models\CustomerTransaction;
 use App\Models\CylinderReturn;
 use App\Models\Expense;
 use App\Models\GasSale;
+use App\Models\MilkPayment;
+use App\Models\ProductSale;
 use App\Models\Purchase;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -22,7 +24,7 @@ use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Dashboard: money in and out for a period, what is owed, stock and recent activity.
+ * Dashboard: money in and out for a period, what is owed and stock (the Day Book replaced recent activity).
  *   /api/dashboard?period=today|month|year&branch_id=4
  * No branch_id = all branches.
  */
@@ -55,12 +57,11 @@ class DashboardController extends Controller
             $purchasesTotal = (float) (clone $purchases)->sum('total_amount');
             $expensesTotal = (float) (clone $expenses)->sum('amount');
 
-            // Money actually received: customer payments (incl. payment at sale) + walk-in gas sales (always paid)
-            $received = (float) CustomerTransaction::where('type', 'credit')
-                ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
-                ->whereBetween('transaction_date', [$from, $to])
-                ->sum('amount')
-                + (float) (clone $gasSales)->whereNull('customer_id')->sum('paid_amount');
+            // Gas sold in kg = gas inside sold cylinders + loose gas
+            $soldKg = (float) SaleItem::whereIn('sale_id', (clone $cylinderSales)->select('id'))->sum('total_kg')
+                + (float) (clone $gasSales)->sum('quantity_kg');
+
+            $receivedByMethod = $this->receivedByMethod($from, $to, $branchId);
 
             // ---- What is owed right now (not limited to the period) ----
             $receivable = (float) DB::table('customer_transactions')
@@ -96,13 +97,17 @@ class DashboardController extends Controller
                         'cylinder_sales' => round((float) (clone $cylinderSales)->sum('total_amount'), 2),
                         'gas_sales' => round((float) (clone $gasSales)->sum('total_amount'), 2),
                         'sales_count' => (clone $cylinderSales)->count() + (clone $gasSales)->count(),
+                        'sales_kg' => round($soldKg, 3),
                         'purchases' => round($purchasesTotal, 2),
+                        // Refills + gas inside new filled cylinders (empty cylinders have 0 kg)
+                        'purchases_kg' => round((float) (clone $purchases)->sum('total_kg'), 2),
                         'purchases_count' => (clone $purchases)->count(),
                         'expenses' => round($expensesTotal, 2),
                         'expenses_count' => (clone $expenses)->count(),
                         // Simple result: sales - purchases - expenses (not an accounting profit)
                         'net' => round($salesTotal - $purchasesTotal - $expensesTotal, 2),
-                        'received' => round($received, 2),
+                        'received' => round($receivedByMethod->sum(), 2),
+                        'received_by_method' => $receivedByMethod, // {cash: 500, jazzcash: 200}
                     ],
                     'owed' => [
                         'receivable' => round($receivable, 2),  // customers owe us (receivable)
@@ -131,7 +136,6 @@ class DashboardController extends Controller
                             ->count(),
                     ],
                     'chart' => $this->chart($period, $from, $to, $branchId),
-                    'recent' => $this->recent($branchId),
                 ],
             ], 200);
 
@@ -142,6 +146,33 @@ class DashboardController extends Controller
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
+    }
+
+    /**
+     * Money actually received, per payment method. Same entries as "in" in the Day Book:
+     * customer payments (incl. paid with a sale), walk-in gas / product sales and milk.
+     */
+    private function receivedByMethod(string $from, string $to, ?int $branchId): Collection
+    {
+        // A branch user always has branch_id set (UseUserBranch), so every query is limited to their branch
+        $sources = [
+            [CustomerTransaction::where('type', 'credit')->where('is_opening', false), 'transaction_date', 'amount'],
+            [GasSale::whereNull('customer_id'), 'sale_date', 'paid_amount'],
+            [ProductSale::whereNull('customer_id'), 'sale_date', 'paid_amount'],
+            [MilkPayment::where('direction', 'in'), 'payment_date', 'amount'],
+        ];
+
+        return collect($sources)
+            ->flatMap(fn ($source) => $source[0]
+                ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+                ->whereBetween($source[1], [$from, $to])
+                ->groupBy('payment_method')
+                ->selectRaw("payment_method, SUM({$source[2]}) AS total")
+                ->toBase()
+                ->get())
+            ->groupBy(fn ($row) => $row->payment_method ?: 'cash')
+            ->map(fn ($rows) => round((float) $rows->sum('total'), 2))
+            ->filter();
     }
 
     /** today = the last 7 days (sales have a date, not a time), month = this month, year = this year */
@@ -197,31 +228,5 @@ class DashboardController extends Controller
         $add($branch(Expense::query())->whereBetween('expense_date', [$from, $to])->get(['expense_date', 'amount']), 'expense_date', 'amount', 'expenses');
 
         return array_values($buckets);
-    }
-
-    /** Latest 8 entries across cylinder sales, gas sales, purchases and expenses */
-    private function recent(?int $branchId): array
-    {
-        $branch = fn ($q) => $branchId ? $q->where('branch_id', $branchId) : $q;
-
-        $rows = collect()
-            ->merge($branch(Sale::with('customer:id,name'))->latest('sale_date')->latest('id')->take(8)->get()
-                ->map(fn ($s) => ['kind' => 'Sale', 'date' => $s->sale_date->toDateString(), 'ref' => $s->invoice_number,
-                    'party' => $s->customer?->name, 'amount' => (float) $s->total_amount, 'created_at' => $s->created_at]))
-            ->merge($branch(GasSale::with('customer:id,name'))->latest('sale_date')->latest('id')->take(8)->get()
-                ->map(fn ($s) => ['kind' => 'Gas Sale', 'date' => Carbon::parse($s->sale_date)->toDateString(), 'ref' => $s->invoice_number,
-                    'party' => $s->customer?->name ?? 'Walk-in', 'amount' => (float) $s->total_amount, 'created_at' => $s->created_at]))
-            ->merge($branch(Purchase::with('supplier:id,name'))->latest('purchase_date')->latest('id')->take(8)->get()
-                ->map(fn ($p) => ['kind' => 'Purchase', 'date' => Carbon::parse($p->purchase_date)->toDateString(), 'ref' => $p->invoice_number,
-                    'party' => $p->supplier?->name, 'amount' => (float) $p->total_amount, 'created_at' => $p->created_at]))
-            ->merge($branch(Expense::query())->latest('expense_date')->latest('id')->take(8)->get()
-                ->map(fn ($e) => ['kind' => 'Expense', 'date' => $e->expense_date->toDateString(), 'ref' => $e->category,
-                    'party' => $e->title, 'amount' => (float) $e->amount, 'created_at' => $e->created_at]));
-
-        return $rows->sortByDesc(fn ($r) => $r['date'].' '.$r['created_at'])
-            ->take(8)
-            ->map(fn ($r) => collect($r)->except('created_at')->all())
-            ->values()
-            ->all();
     }
 }

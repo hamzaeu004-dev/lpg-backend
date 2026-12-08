@@ -2,10 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBranch;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 
 class Customer extends Model
 {
+    // Each customer belongs to one branch: branch users only see their own branch's customers
+    use BelongsToBranch;
+
     // domestic = buys for home, commercial = buys for a shop / hotel
     public const TYPES = ['domestic', 'commercial'];
 
@@ -13,6 +19,7 @@ class Customer extends Model
     public const OWNERSHIP = ['own', 'ours'];
 
     protected $fillable = [
+        'branch_id',
         'name',
         'type',
         'phone',
@@ -30,6 +37,22 @@ class Customer extends Model
         'issued_cylinders' => 'integer',
         'security_deposit' => 'decimal:2',
     ];
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    /**
+     * Validation: the customer must exist and belong to this branch
+     * (a branch's sale or payment cannot use another branch's customer).
+     */
+    public static function inBranchRule($branchId, bool $activeOnly = false): Exists
+    {
+        $rule = Rule::exists('customers', 'id')->where('branch_id', $branchId ?: 0);
+
+        return $activeOnly ? $rule->where('status', true) : $rule;
+    }
 
     public function transactions()
     {

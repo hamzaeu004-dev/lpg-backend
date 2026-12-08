@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Link khata entries (bill / payment at sale) to the sale they came from.
+     * Link ledger entries (bill / payment at sale) to the sale they came from.
      */
     public function up(): void
     {

@@ -26,6 +26,8 @@ class StoreSupplierPaymentRequest extends FormRequest
     {
         return [
             'supplier_id' => 'required|exists:suppliers,id',
+            // Which branch's cash paid it (for the Day Book). Branch users always get their own branch.
+            'branch_id' => 'nullable|exists:branches,id',
             'amount' => 'required|numeric|min:0.01',
             'payment_date' => 'required|date',
             'payment_method' => ['required', Rule::in(SupplierTransaction::PAYMENT_METHODS)],

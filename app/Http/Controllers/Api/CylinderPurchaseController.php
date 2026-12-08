@@ -314,7 +314,7 @@ class CylinderPurchaseController extends Controller
                     );
                 } else {
                     // paid_amount = 0 removes the payment made at purchase
-                    SupplierTransaction::where('purchase_id', $purchase->id)->where('type', 'credit')->delete();
+                    SupplierTransaction::where('purchase_id', $purchase->id)->where('type', 'credit')->get()->each->delete();
                 }
 
                 // Advance payment is not allowed: supplier balance must not go below zero
@@ -494,7 +494,7 @@ class CylinderPurchaseController extends Controller
                     ]);
                 }
 
-                SupplierTransaction::where('purchase_id', $purchase->id)->delete();
+                SupplierTransaction::where('purchase_id', $purchase->id)->get()->each->delete();
 
                 // purchase_items has cascadeOnDelete
                 $purchase->delete();

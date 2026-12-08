@@ -9,7 +9,7 @@ return new class extends Migration
     /**
      * Gas sale = walk-in brings their own cylinder and buys loose gas by kg (e.g. 0.5, 1, 5 kg).
      * customer_id is optional: empty = unregistered walk-in (pays in full),
-     * set = registered customer (unpaid part goes to their khata).
+     * set = registered customer (unpaid part goes to their ledger).
      */
     public function up(): void
     {

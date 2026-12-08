@@ -23,11 +23,17 @@ return [
         'cylinder-purchases' => ['label' => 'Cylinder Purchase', 'actions' => ['view', 'create', 'update', 'delete', 'price']],
         'suppliers' => ['label' => 'Suppliers', 'actions' => ['view', 'create', 'update', 'delete']],
         'supplier-payments' => ['label' => 'Supplier Payments', 'actions' => ['view', 'create', 'update', 'delete']],
-        'stock' => ['label' => 'Assets & Stock', 'actions' => ['view', 'create', 'update', 'delete']],
+        // 'transfer' = send cylinders to another branch and receive them
+        'stock' => ['label' => 'Assets & Stock', 'actions' => ['view', 'create', 'update', 'delete', 'transfer']],
         // 'sell' = sell products only (spare parts) from the Products page
         'products' => ['label' => 'Products', 'actions' => ['view', 'create', 'update', 'delete', 'sell']],
         'expenses' => ['label' => 'Expense', 'actions' => ['view', 'create', 'update', 'delete']],
+        // Milk sale also covers milk customers, waste and sale rates; purchase covers suppliers and the milk report
+        'milk-sales' => ['label' => 'Milk Sale & Customers', 'actions' => ['view', 'create', 'update', 'delete']],
+        'milk-purchases' => ['label' => 'Milk Purchase, Suppliers & Report', 'actions' => ['view', 'create', 'update', 'delete']],
         'branches' => ['label' => 'Branches', 'actions' => ['view', 'create', 'update', 'delete']],
+        // Day Book: 'close' = count the cash and send the day, 'approve' = approve / send back (manager)
+        'day-book' => ['label' => 'Day Book', 'actions' => ['view', 'close', 'approve']],
         'reports' => ['label' => 'Reports', 'actions' => ['view']],
         'users' => ['label' => 'Users', 'actions' => ['view', 'create', 'update', 'delete']],
         'roles' => ['label' => 'Roles', 'actions' => ['view', 'create', 'update', 'delete']],
@@ -61,8 +67,10 @@ return [
                 'gas-sales.view', 'gas-sales.create',
                 'customers.view', 'customers.create', 'customers.update',
                 'customer-payments.view', 'customer-payments.create',
-                'stock.view',
+                'stock.view', 'stock.transfer',
                 'products.view', 'products.sell',
+                'day-book.view', 'day-book.close',
+                'milk-sales.view', 'milk-sales.create',
             ],
         ],
     ],

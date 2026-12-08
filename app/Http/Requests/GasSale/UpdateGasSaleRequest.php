@@ -24,6 +24,9 @@ class UpdateGasSaleRequest extends FormRequest
             'description' => 'nullable|string',
 
             // Products sold on the same bill (optional). If sent, they replace the old products ([] removes all).
+            // Optional service / repair charges on the same bill
+            'service_charges' => 'sometimes|nullable|numeric|min:0',
+            'service_note' => 'sometimes|nullable|string|max:255',
             'products' => 'sometimes|array',
             'products.*.product_id' => 'required|distinct|exists:products,id',
             'products.*.quantity' => 'required|integer|min:1',
