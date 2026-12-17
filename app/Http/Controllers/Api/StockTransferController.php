@@ -21,7 +21,7 @@ use Throwable;
  */
 class StockTransferController extends Controller
 {
-    private const WITH = ['fromBranch:id,name', 'toBranch:id,name', 'cylinderSize:id,name,weight', 'creator:id,name', 'closer:id,name'];
+    private const WITH = ['fromBranch:id,name', 'toBranch:id,name', 'items.cylinderSize:id,name,weight', 'creator:id,name', 'closer:id,name'];
 
     public function __construct(private StockService $stockService)
     {
@@ -81,16 +81,15 @@ class StockTransferController extends Controller
                 $transfer = StockTransfer::create([
                     'from_branch_id' => $validated['branch_id'],
                     'to_branch_id' => $validated['to_branch_id'],
-                    'cylinder_size_id' => $validated['cylinder_size_id'],
-                    'regulator_number' => $validated['regulator_number'],
-                    'condition' => $validated['condition'],
-                    'quantity' => $validated['quantity'],
                     'note' => $validated['note'] ?? null,
                     'status' => StockTransfer::STATUS_SENT,
                     'created_by' => $request->user()->id,
                 ]);
 
-                $this->moveStock($transfer, $transfer->from_branch_id, -$transfer->quantity);
+                $transfer->items()->createMany($validated['items']);
+
+                // One item without enough stock stops the whole transfer
+                $this->moveStock($transfer, $transfer->from_branch_id, -1);
 
                 return $transfer;
             });
@@ -139,7 +138,7 @@ class StockTransferController extends Controller
                 $transfer->update(['status' => $status, 'closed_by' => $request->user()->id, 'closed_at' => now()]);
 
                 $branchId = $status === StockTransfer::STATUS_RECEIVED ? $transfer->to_branch_id : $transfer->from_branch_id;
-                $this->moveStock($transfer, $branchId, $transfer->quantity);
+                $this->moveStock($transfer, $branchId, 1);
 
                 return $transfer;
             });
@@ -172,11 +171,18 @@ class StockTransferController extends Controller
         }
     }
 
-    private function moveStock(StockTransfer $transfer, int $branchId, int $change): void
+    /** Put all cylinders of the transfer into a branch's stock (direction 1) or take them out (-1) */
+    private function moveStock(StockTransfer $transfer, int $branchId, int $direction): void
     {
-        $filled = $transfer->condition === 'filled';
+        // Same order every time (avoids deadlocks)
+        $items = $transfer->items()->orderBy('cylinder_size_id')->orderBy('regulator_number')->get();
 
-        $this->stockService->adjust($branchId, $transfer->cylinder_size_id, $transfer->regulator_number,
-            filledChange: $filled ? $change : 0, emptyChange: $filled ? 0 : $change);
+        foreach ($items as $item) {
+            $change = $direction * $item->quantity;
+            $filled = $item->condition === 'filled';
+
+            $this->stockService->adjust($branchId, $item->cylinder_size_id, $item->regulator_number,
+                filledChange: $filled ? $change : 0, emptyChange: $filled ? 0 : $change);
+        }
     }
 }

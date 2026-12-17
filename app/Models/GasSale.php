@@ -22,7 +22,8 @@ class GasSale extends Model
         'sale_date',
         'quantity_kg',
         'rate',
-        'total_amount',
+        'total_amount',      // what the customer has to pay (after the discount)
+        'discount',          // rupees taken off this bill
         'products_amount',
         'service_charges',   // optional service / repair charges on this bill
         'service_note',

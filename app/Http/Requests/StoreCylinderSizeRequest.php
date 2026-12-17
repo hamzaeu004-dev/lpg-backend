@@ -27,6 +27,8 @@ class StoreCylinderSizeRequest extends FormRequest
             'weight' => 'required|numeric|min:0.01',
             'empty_value' => 'sometimes|numeric|min:0',    // value of one empty cylinder
             'filled_value' => 'sometimes|numeric|min:0',   // value of one filled cylinder
+            'for_parchun' => 'sometimes|boolean',
+            'parchun_loss_kg' => 'sometimes|numeric|min:0|max:20',
           
             'status' => 'sometimes|boolean',
         ];

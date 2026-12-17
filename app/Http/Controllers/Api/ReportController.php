@@ -130,6 +130,8 @@ class ReportController extends Controller
                         'gas_sales' => round($gasSalesTotal, 2),
                         'gas_sales_count' => (clone $gasSales)->count(),
                         'gas_kg' => round((float) (clone $gasSales)->sum('quantity_kg'), 3),
+                        // Already taken off the sales above
+                        'discounts' => round((float) (clone $sales)->sum('discount') + (float) (clone $gasSales)->sum('discount'), 2),
                         'purchases' => round($purchasesTotal, 2),
                         'refill_purchases' => round($refillTotal, 2),
                         'new_cylinder_purchases' => round($newCylinderTotal, 2),

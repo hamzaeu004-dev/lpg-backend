@@ -27,6 +27,8 @@ class UpdateCylinderSizeRequest extends FormRequest
             'weight' => 'sometimes|required|numeric|min:0.01',
             'empty_value' => 'sometimes|numeric|min:0',
             'filled_value' => 'sometimes|numeric|min:0',
+            'for_parchun' => 'sometimes|boolean',
+            'parchun_loss_kg' => 'sometimes|numeric|min:0|max:20',
            
             'status' => 'sometimes|boolean',
         ];

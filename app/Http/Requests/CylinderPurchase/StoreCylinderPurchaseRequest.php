@@ -18,7 +18,7 @@ class StoreCylinderPurchaseRequest extends FormRequest
         return [
             'supplier_id' => 'required|exists:suppliers,id',   // plant or any cylinder vendor
             'branch_id' => 'required|exists:branches,id',      // branch that received the cylinders
-            'invoice_number' => 'required|string|max:255|unique:purchases,invoice_number',
+            'invoice_number' => 'nullable|string|max:255|unique:purchases,invoice_number', // empty = next number
             'purchase_date' => 'required|date',
             'description' => 'nullable|string',
 

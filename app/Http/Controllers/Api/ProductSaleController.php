@@ -8,6 +8,7 @@ use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\CustomerTransaction;
 use App\Models\ProductSale;
+use App\Services\BillTotal;
 use App\Services\CustomerLedgerService;
 use App\Services\ProductStockService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -57,7 +58,8 @@ class ProductSaleController extends Controller
                     $this->ledger->lockCustomer($customerId);
                 }
 
-                $totalAmount = $this->productStock->productsTotal($validated['products']);
+                $discount = round((float) ($validated['discount'] ?? 0), 2);
+                $totalAmount = BillTotal::afterDiscount($this->productStock->productsTotal($validated['products']), $discount);
 
                 // Walk-in pays in full; a customer may pay part (but not more than the bill)
                 $paidAmount = $customerId ? round((float) ($validated['paid_amount'] ?? 0), 2) : $totalAmount;
@@ -79,6 +81,7 @@ class ProductSaleController extends Controller
                     'invoice_number' => strtoupper($branch->code).'-P'.str_pad($seq, 4, '0', STR_PAD_LEFT),
                     'sale_date' => $validated['sale_date'],
                     'total_amount' => $totalAmount,
+                    'discount' => $discount,
                     'paid_amount' => $paidAmount,
                     'payment_method' => $paidAmount > 0 ? $validated['payment_method'] : null,
                     'reference_no' => $paidAmount > 0 ? ($validated['reference_no'] ?? null) : null,

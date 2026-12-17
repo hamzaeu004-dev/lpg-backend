@@ -17,13 +17,10 @@ class StockTransfer extends Model
     public const STATUS_CANCELLED = 'cancelled';
 
     protected $fillable = [
-        'from_branch_id', 'to_branch_id', 'cylinder_size_id', 'regulator_number', 'condition',
-        'quantity', 'status', 'note', 'created_by', 'closed_by', 'closed_at',
+        'from_branch_id', 'to_branch_id', 'status', 'note', 'created_by', 'closed_by', 'closed_at',
     ];
 
     protected $casts = [
-        'regulator_number' => 'integer',
-        'quantity' => 'integer',
         'closed_at' => 'datetime',
     ];
 
@@ -37,9 +34,10 @@ class StockTransfer extends Model
         return $this->belongsTo(Branch::class, 'to_branch_id');
     }
 
-    public function cylinderSize()
+    // The cylinders in this transfer (one row per weight + regulator + filled / empty)
+    public function items()
     {
-        return $this->belongsTo(CylinderSize::class);
+        return $this->hasMany(StockTransferItem::class);
     }
 
     public function creator()

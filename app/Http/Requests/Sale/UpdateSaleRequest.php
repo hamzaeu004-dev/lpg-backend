@@ -37,6 +37,7 @@ class UpdateSaleRequest extends FormRequest
 
             // Products sold on the same bill (optional). If sent, they replace the old products ([] removes all).
             // Optional service / repair charges on the same bill
+            'discount' => 'sometimes|nullable|numeric|min:0',   // rupees off the bill, not a percentage
             'service_charges' => 'sometimes|nullable|numeric|min:0',
             'service_note' => 'sometimes|nullable|string|max:255',
             'products' => 'sometimes|array',

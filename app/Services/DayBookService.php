@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\Branch;
+use App\Models\CashEntry;
 use App\Models\CustomerTransaction;
 use App\Models\DayBook;
 use App\Models\Expense;
@@ -11,13 +13,17 @@ use App\Models\MilkPayment;
 use App\Models\ProductSale;
 use App\Models\Sale;
 use App\Models\SupplierTransaction;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 /**
  * Builds a branch's Day Book for one date from the records already saved:
- *   In    : customer payments (incl. paid with a sale), walk-in gas / product sales
+ *   In    : customer payments (incl. paid with a sale), walk-in gas / product sales,
+ *           main branch only: cash handed over by the branches (approved day books)
  *   Out   : supplier payments, expenses
+ *   Both  : Cash In / Out entries (people, home, bank, branch to branch)
  *   Credit: the unpaid part of each sale bill of the day - shown, never counted as cash
  * Only cash counts in the drawer; bank / wallet payments are shown apart.
  */
@@ -51,7 +57,7 @@ class DayBookService
             ->where('branch_id', $branchId)->whereNull('customer_id')
             ->whereDate('sale_date', $date)->where('paid_amount', '>', 0)
             ->get()
-            ->each(fn ($s) => $rows->push($this->row('in', 'Gas sale', $s->invoice_number, 'Walk-in',
+            ->each(fn ($s) => $rows->push($this->row('in', 'Parchun sale', $s->invoice_number, 'Walk-in',
                 $s->payment_method, $s->paid_amount, $s->created_at)));
 
         ProductSale::withoutGlobalScope('user_branch')
@@ -97,7 +103,66 @@ class DayBookService
                 $p->direction === 'out' ? 'Milk supplier payment' : ($p->entry ? 'Milk sale' : 'Milk customer payment'),
                 $p->entry?->ref, $p->party?->name ?? 'Walk-in', $p->payment_method, $p->amount, $p->created_at)));
 
+        // Cash In / Out. A transfer is Out for the branch that gives and In for the one that gets.
+        CashEntry::touchingBranch($branchId)
+            ->with(['branch:id,name', 'toBranch:id,name'])
+            ->whereDate('entry_date', $date)
+            ->get()
+            ->each(function ($e) use ($rows, $branchId) {
+                if ($e->kind === CashEntry::KIND_TRANSFER) {
+                    $gives = (int) $e->branch_id === $branchId;
+                    $direction = $gives ? 'out' : 'in';
+                    $kind = $gives ? 'Cash to branch' : 'Cash from branch';
+                    $party = $gives ? $e->toBranch?->name : $e->branch?->name;
+                } else {
+                    $direction = $e->kind;
+                    $kind = $e->kind === CashEntry::KIND_IN ? 'Cash received' : 'Cash given';
+                    $party = $e->person_name ?? ucfirst($e->party);
+                }
+
+                $rows->push($this->row($direction, $kind, $e->note ? Str::limit($e->note, 40) : null, $party,
+                    'cash', $e->amount, $e->created_at));
+            });
+
+        // Main branch: cash the branches handed over, counted when their day book was approved
+        $this->receivedFromBranches($branchId)
+            ->with('branch:id,name')
+            ->whereDate('received_on', $date)
+            ->get()
+            ->each(fn ($b) => $rows->push($this->row('in', 'Received from branch', 'Day '.$b->book_date->format('d M'),
+                $b->branch?->name, 'cash', $b->handed_over, $b->reviewed_at)));
+
         return $rows->sortBy('time')->values();
+    }
+
+    /** Approved day books whose handed over cash came to this branch (nothing unless it is the main branch) */
+    private function receivedFromBranches(int $branchId): Builder
+    {
+        return DayBook::withoutGlobalScope('user_branch')
+            ->where('status', DayBook::STATUS_APPROVED)
+            ->whereNotNull('received_on')
+            ->where('branch_id', '!=', $branchId)
+            ->when($branchId !== Branch::mainId(), fn ($q) => $q->whereRaw('1 = 0'));
+    }
+
+    /** Is this day already sent / closed (its entries are locked)? */
+    public function isClosed(int $branchId, string $date): bool
+    {
+        return DayBook::withoutGlobalScope('user_branch')
+            ->where('branch_id', $branchId)
+            ->whereDate('book_date', $date)
+            ->whereIn('status', [DayBook::STATUS_SENT, DayBook::STATUS_APPROVED])
+            ->exists();
+    }
+
+    /** First day from $date that is still open: cash received after closing belongs to the next day */
+    public function nextOpenDay(int $branchId, string $date): string
+    {
+        while ($this->isClosed($branchId, $date)) {
+            $date = Carbon::parse($date)->addDay()->toDateString();
+        }
+
+        return $date;
     }
 
     /**
@@ -141,7 +206,7 @@ class DayBookService
 
         $bills = [
             ['Cylinder sale', Sale::class, 'sale_id'],
-            ['Gas sale', GasSale::class, 'gas_sale_id'],
+            ['Parchun sale', GasSale::class, 'gas_sale_id'],
             ['Product sale', ProductSale::class, 'product_sale_id'],
         ];
 
@@ -211,6 +276,8 @@ class DayBookService
             ->merge(Expense::withoutGlobalScope('user_branch')->where('branch_id', $branchId)->whereBetween('expense_date', [$from, $to])->pluck('expense_date'))
             ->merge(MilkPayment::withoutGlobalScope('user_branch')->where('branch_id', $branchId)->whereBetween('payment_date', [$from, $to])->pluck('payment_date'))
             ->merge(MilkEntry::withoutGlobalScope('user_branch')->where('branch_id', $branchId)->where('kind', 'sale')->whereBetween('entry_date', [$from, $to])->pluck('entry_date'))
+            ->merge(CashEntry::touchingBranch($branchId)->whereBetween('entry_date', [$from, $to])->pluck('entry_date'))
+            ->merge($this->receivedFromBranches($branchId)->whereBetween('received_on', [$from, $to])->pluck('received_on'))
             ->map(fn ($d) => Carbon::parse($d)->toDateString())
             ->unique();
 

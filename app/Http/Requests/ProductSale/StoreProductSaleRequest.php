@@ -31,6 +31,7 @@ class StoreProductSaleRequest extends FormRequest
             'sale_date' => 'required|date',
             'description' => 'nullable|string',
 
+            'discount' => 'nullable|numeric|min:0',   // rupees off the bill, not a percentage
             'products' => 'required|array|min:1',
             'products.*.product_id' => 'required|distinct|exists:products,id',
             'products.*.quantity' => 'required|integer|min:1',

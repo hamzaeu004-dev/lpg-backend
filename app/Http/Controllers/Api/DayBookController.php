@@ -264,31 +264,57 @@ class DayBookController extends Controller
         }
     }
 
-    /** Manager: the cash matched, the day is final */
+    /**
+     * Manager: the cash matched, the day is final.
+     * The cash handed over becomes Cash in of the main branch for "date" (the manager's today),
+     * or of the next open day when the main branch already closed that day.
+     */
     public function approve(Request $request, $id): JsonResponse
     {
+        // Outside try: an invalid date returns Laravel's normal 422 response.
+        // The app runs in UTC, so allow "tomorrow" to cover the local date.
+        $validated = $request->validate(['date' => 'nullable|date|before_or_equal:tomorrow']);
+
         try {
-            $book = DayBook::findOrFail($id);
+            $book = DB::transaction(function () use ($validated, $request, $id) {
+                $book = DayBook::lockForUpdate()->findOrFail($id);
 
-            if ($book->status !== DayBook::STATUS_SENT) {
-                return response()->json([
-                    'status' => false,
-                    'message' => 'Only a day book waiting for approval can be approved.',
-                ], 422);
-            }
+                if ($book->status !== DayBook::STATUS_SENT) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Only a day book waiting for approval can be approved.',
+                    ]);
+                }
 
-            $book->update([
-                'status' => DayBook::STATUS_APPROVED,
-                'reviewed_by' => $request->user()->id,
-                'reviewed_at' => now(),
-                'review_note' => null,
-            ]);
+                $mainId = Branch::mainId();
+                $receives = $mainId && $mainId !== (int) $book->branch_id && (float) $book->handed_over > 0;
+
+                $book->update([
+                    'status' => DayBook::STATUS_APPROVED,
+                    'received_on' => $receives
+                        ? $this->dayBook->nextOpenDay($mainId, Carbon::parse($validated['date'] ?? now())->toDateString())
+                        : null,
+                    'reviewed_by' => $request->user()->id,
+                    'reviewed_at' => now(),
+                    'review_note' => null,
+                ]);
+
+                return $book;
+            });
 
             return response()->json([
                 'status' => true,
-                'message' => 'Day book approved.',
+                'message' => $book->received_on
+                    ? 'Day book approved. Rs '.number_format((float) $book->handed_over).' added to the main branch Cash in of '.$book->received_on->format('d M').'.'
+                    : 'Day book approved.',
                 'data' => ['book' => $book->load(['branch:id,name', 'reviewer:id,name'])],
             ], 200);
+
+        } catch (ValidationException $e) {
+            return response()->json([
+                'status' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
 
         } catch (ModelNotFoundException $e) {
             return response()->json([
@@ -318,8 +344,19 @@ class DayBookController extends Controller
                 ], 422);
             }
 
+            // Its cash is already counted in a closed main branch day: that day must be opened first
+            $mainId = Branch::mainId();
+            if ($book->received_on && $mainId && $this->dayBook->isClosed($mainId, $book->received_on->toDateString())) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'The cash of this day book is counted in the main branch day of '.$book->received_on->format('d M Y')
+                        .', which is closed. Reopen that day first.',
+                ], 422);
+            }
+
             $book->update([
                 'status' => DayBook::STATUS_REVIEW,
+                'received_on' => null, // the cash leaves the main branch Cash in until approved again
                 'reviewed_by' => $request->user()->id,
                 'reviewed_at' => now(),
                 'review_note' => $request->validated()['review_note'],

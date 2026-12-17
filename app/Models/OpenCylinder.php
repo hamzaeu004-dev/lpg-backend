@@ -22,6 +22,7 @@ class OpenCylinder extends Model
         'regulator_number',
         'total_kg',
         'remaining_kg',
+        'loss_kg',
         'status',
         'opened_on',
         'closed_on',

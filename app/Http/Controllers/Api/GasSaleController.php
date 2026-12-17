@@ -9,6 +9,7 @@ use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\CustomerTransaction;
 use App\Models\GasSale;
+use App\Services\BillTotal;
 use App\Services\CustomerLedgerService;
 use App\Services\OpenCylinderService;
 use App\Services\ProductStockService;
@@ -20,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * Gas sale = loose gas sold by kg into the buyer's own cylinder.
+ * Parchun sale = loose gas sold by kg into the buyer's own cylinder.
  * - Walk-in (no customer): pays the full amount at once.
  * - Registered customer: may pay part; the rest goes to their ledger.
  * The gas comes out of the branch's open cylinders (OpenCylinderService): oldest first,
@@ -64,7 +65,7 @@ class GasSaleController extends Controller
 
             return response()->json([
                 'status' => true,
-                'message' => 'Gas sales retrieved successfully.',
+                'message' => 'Parchun sales retrieved successfully.',
                 'data' => [
                     'gas_sales' => $gasSales,
                     'summary' => [
@@ -80,7 +81,7 @@ class GasSaleController extends Controller
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to fetch gas sales.',
+                'message' => 'Unable to fetch parchun sales.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
@@ -123,7 +124,8 @@ class GasSaleController extends Controller
                     ]);
                 }
 
-                $totalAmount = round($validated['quantity_kg'] * $validated['rate'] + $productsAmount + $serviceCharges, 2);
+                $discount = round((float) ($validated['discount'] ?? 0), 2);
+                $totalAmount = BillTotal::afterDiscount($validated['quantity_kg'] * $validated['rate'] + $productsAmount + $serviceCharges, $discount);
 
                 // Walk-in pays in full; a customer may pay part (but not more than the bill)
                 $paidAmount = $customerId ? round((float) ($validated['paid_amount'] ?? 0), 2) : $totalAmount;
@@ -147,6 +149,7 @@ class GasSaleController extends Controller
                     'quantity_kg' => $validated['quantity_kg'],
                     'rate' => $validated['rate'],
                     'total_amount' => $totalAmount,
+                    'discount' => $discount,
                     'products_amount' => $productsAmount,
                     'service_charges' => $serviceCharges,
                     'service_note' => $serviceCharges > 0 ? ($validated['service_note'] ?? null) : null,
@@ -173,7 +176,7 @@ class GasSaleController extends Controller
                         'type' => 'debit',
                         'amount' => $totalAmount,
                         'transaction_date' => $gasSale->sale_date,
-                        'description' => 'Gas sale: '.$gasSale->invoice_number,
+                        'description' => 'Parchun sale: '.$gasSale->invoice_number,
                     ]);
 
                     if ($paidAmount > 0) {
@@ -186,7 +189,7 @@ class GasSaleController extends Controller
                             'transaction_date' => $gasSale->sale_date,
                             'payment_method' => $gasSale->payment_method,
                             'reference_no' => $gasSale->reference_no,
-                            'description' => 'Payment at gas sale: '.$gasSale->invoice_number,
+                            'description' => 'Payment at parchun sale: '.$gasSale->invoice_number,
                         ]);
                     }
                 }
@@ -196,7 +199,7 @@ class GasSaleController extends Controller
 
             return response()->json([
                 'status' => true,
-                'message' => 'Gas sale created successfully.',
+                'message' => 'Parchun sale created successfully.',
                 'data' => [
                     'gas_sale' => $gasSale->load(['branch:id,name,code', 'customer:id,name,type,phone', 'productItems.product:id,name']),
                     'due_amount' => round($gasSale->total_amount - $gasSale->paid_amount, 2),
@@ -214,7 +217,7 @@ class GasSaleController extends Controller
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to create gas sale.',
+                'message' => 'Unable to create parchun sale.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
@@ -227,7 +230,7 @@ class GasSaleController extends Controller
 
             return response()->json([
                 'status' => true,
-                'message' => 'Gas sale retrieved successfully.',
+                'message' => 'Parchun sale retrieved successfully.',
                 'data' => [
                     'gas_sale' => $gasSale,
                     'due_amount' => round($gasSale->total_amount - $gasSale->paid_amount, 2),
@@ -238,13 +241,13 @@ class GasSaleController extends Controller
         } catch (ModelNotFoundException $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Gas sale not found.',
+                'message' => 'Parchun sale not found.',
             ], 404);
 
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to fetch gas sale.',
+                'message' => 'Unable to fetch parchun sale.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
@@ -296,7 +299,14 @@ class GasSaleController extends Controller
                     ]);
                 }
 
-                $gasSale->total_amount = round($gasSale->quantity_kg * $gasSale->rate + (float) $gasSale->products_amount + (float) $gasSale->service_charges, 2);
+                if (array_key_exists('discount', $validated)) {
+                    $gasSale->discount = round((float) ($validated['discount'] ?? 0), 2);
+                }
+
+                $gasSale->total_amount = BillTotal::afterDiscount(
+                    $gasSale->quantity_kg * $gasSale->rate + (float) $gasSale->products_amount + (float) $gasSale->service_charges,
+                    (float) $gasSale->discount
+                );
 
                 if (array_key_exists('sale_date', $validated)) {
                     $gasSale->sale_date = $validated['sale_date'];
@@ -333,7 +343,7 @@ class GasSaleController extends Controller
                     $this->openCylinders->allocate($gasSale->refresh());
                 }
 
-                // Registered customer: keep ledger equal to the gas sale
+                // Registered customer: keep ledger equal to the parchun sale
                 if ($gasSale->customer_id) {
                     CustomerTransaction::updateOrCreate(
                         ['gas_sale_id' => $gasSale->id, 'type' => 'debit'],
@@ -342,7 +352,7 @@ class GasSaleController extends Controller
                             'branch_id' => $gasSale->branch_id,
                             'amount' => $gasSale->total_amount,
                             'transaction_date' => $gasSale->sale_date,
-                            'description' => 'Gas sale: '.$gasSale->invoice_number,
+                            'description' => 'Parchun sale: '.$gasSale->invoice_number,
                         ]
                     );
 
@@ -356,7 +366,7 @@ class GasSaleController extends Controller
                                 'transaction_date' => $gasSale->sale_date,
                                 'payment_method' => $gasSale->payment_method,
                                 'reference_no' => $gasSale->reference_no,
-                                'description' => 'Payment at gas sale: '.$gasSale->invoice_number,
+                                'description' => 'Payment at parchun sale: '.$gasSale->invoice_number,
                             ]
                         );
                     } else {
@@ -372,7 +382,7 @@ class GasSaleController extends Controller
 
             return response()->json([
                 'status' => true,
-                'message' => 'Gas sale updated successfully.',
+                'message' => 'Parchun sale updated successfully.',
                 'data' => [
                     'gas_sale' => $gasSale,
                     'due_amount' => round($gasSale->total_amount - $gasSale->paid_amount, 2),
@@ -383,7 +393,7 @@ class GasSaleController extends Controller
         } catch (ModelNotFoundException $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Gas sale not found.',
+                'message' => 'Parchun sale not found.',
             ], 404);
 
         } catch (ValidationException $e) {
@@ -396,7 +406,7 @@ class GasSaleController extends Controller
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to update gas sale.',
+                'message' => 'Unable to update parchun sale.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
@@ -430,13 +440,13 @@ class GasSaleController extends Controller
 
             return response()->json([
                 'status' => true,
-                'message' => 'Gas sale deleted successfully.',
+                'message' => 'Parchun sale deleted successfully.',
             ], 200);
 
         } catch (ModelNotFoundException $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Gas sale not found.',
+                'message' => 'Parchun sale not found.',
             ], 404);
 
         } catch (ValidationException $e) {
@@ -449,7 +459,7 @@ class GasSaleController extends Controller
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to delete gas sale.',
+                'message' => 'Unable to delete parchun sale.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }

@@ -64,21 +64,48 @@ class PurchaseController extends Controller
         }
     }
 
+    /** Next invoice number for a new purchase form: ?branch_id=4&type=refill|new_cylinder */
+    public function nextNumber(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'branch_id' => 'required|exists:branches,id',
+            'type' => 'required|in:'.Purchase::TYPE_REFILL.','.Purchase::TYPE_NEW_CYLINDER,
+        ]);
+
+        try {
+            return response()->json([
+                'status' => true,
+                'message' => 'Next invoice number.',
+                'data' => ['invoice_number' => Purchase::nextInvoiceNumber((int) $filters['branch_id'], $filters['type'])],
+            ], 200);
+
+        } catch (Throwable $e) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Unable to get the next invoice number.',
+                'error' => config('app.debug') ? $e->getMessage() : null,
+            ], 500);
+        }
+    }
+
     public function store(StorePurchaseRequest $request): JsonResponse
     {
         try {
             $validated = $request->validated();
 
             // Priced only when the user may set prices and sent a rate; otherwise only stock is saved
-            $priced = $request->user()->hasPermission('gas-purchases.price') && ! empty($validated['rate_per_kg']);
+            $rateType = $validated['rate_type'] ?? Purchase::RATE_PER_KG;
+            $priced = $request->user()->hasPermission('gas-purchases.price') && $this->hasPrice($validated, $rateType);
 
-            $purchase = DB::transaction(function () use ($validated, $priced) {
+            $purchase = DB::transaction(function () use ($validated, $priced, $rateType) {
 
                 // 1. Lock the supplier so no other request changes their balance meanwhile
                 $this->ledger->lockSupplier($validated['supplier_id']);
 
                 // 2. Calculate weight, kg and price for each item (price 0 while the price is pending)
-                $rows = $this->buildItemRows($validated['items'], $priced ? $validated['rate_per_kg'] : 0);
+                $rows = $priced
+                    ? $this->buildItemRows($validated['items'], $rateType, $validated['rate_per_kg'] ?? 0)
+                    : $this->buildItemRows($validated['items'], Purchase::RATE_PER_KG, 0);
                 $totalAmount = round(collect($rows)->sum('total_price'), 2);
                 $paidAmount = $priced ? round((float) ($validated['paid_amount'] ?? 0), 2) : 0.0;
 
@@ -89,9 +116,10 @@ class PurchaseController extends Controller
                 $purchase = Purchase::create([
                     'supplier_id' => $validated['supplier_id'],
                     'branch_id' => $validated['branch_id'],
-                    'invoice_number' => $validated['invoice_number'],
+                    'invoice_number' => $validated['invoice_number'] ?? Purchase::nextInvoiceNumber($validated['branch_id'], Purchase::TYPE_REFILL, lock: true),
                     'purchase_date' => $validated['purchase_date'],
-                    'rate_per_kg' => $priced ? $validated['rate_per_kg'] : null,
+                    'rate_per_kg' => $priced && $rateType === Purchase::RATE_PER_KG ? $validated['rate_per_kg'] : null,
+                    'rate_type' => $priced ? $rateType : Purchase::RATE_PER_KG,
                     'total_kg' => collect($rows)->sum('total_kg'),
                     'total_amount' => $totalAmount,
                     'description' => $validated['description'] ?? null,
@@ -185,7 +213,7 @@ class PurchaseController extends Controller
     }
 
     /**
-     * Items, rate_per_kg, date, description and paid_amount can be changed.
+     * Items, rate (per kg or per cylinder), date, description and paid_amount can be changed.
      * supplier_id and invoice_number are not in the request rules, so they never change.
      */
     public function update(UpdatePurchaseRequest $request, $id): JsonResponse
@@ -212,7 +240,7 @@ class PurchaseController extends Controller
                 // Price pending: only stock details change here (the price is set with set-price)
                 if ($purchase->status === Purchase::STATUS_PENDING_PRICE) {
                     if (array_key_exists('items', $validated)) {
-                        $rows = $this->buildItemRows($validated['items'], 0);
+                        $rows = $this->buildItemRows($validated['items'], Purchase::RATE_PER_KG, 0);
                         $this->stockService->syncRefill($purchase->branch_id, $purchase->items, $rows);
                         $purchase->items()->delete();
                         $purchase->items()->createMany($rows);
@@ -228,19 +256,23 @@ class PurchaseController extends Controller
                     return;
                 }
 
-                $rate = $validated['rate_per_kg'] ?? $purchase->rate_per_kg;
+                $rateType = $validated['rate_type'] ?? $purchase->rate_type;
+                $rate = $rateType === Purchase::RATE_PER_KG ? ($validated['rate_per_kg'] ?? $purchase->rate_per_kg) : null;
 
                 if (array_key_exists('items', $validated)) {
                     // Items changed: build new rows and apply only the difference to stock
-                    $rows = $this->buildItemRows($validated['items'], $rate);
+                    if (! $this->hasPrice(['rate_per_kg' => $rate] + $validated, $rateType)) {
+                        throw ValidationException::withMessages(['rate_per_kg' => $this->missingPriceMessage($rateType)]);
+                    }
+                    $rows = $this->buildItemRows($validated['items'], $rateType, $rate ?? 0);
 
                     $this->stockService->syncRefill($purchase->branch_id, $purchase->items, $rows);
 
                     $purchase->items()->delete();
                     $purchase->items()->createMany($rows);
 
-                } elseif (array_key_exists('rate_per_kg', $validated)) {
-                    // Only the rate changed: recalculate prices, stock is not affected
+                } elseif ($rateType === Purchase::RATE_PER_KG && $purchase->rate_type === Purchase::RATE_PER_KG && ! empty($validated['rate_per_kg'])) {
+                    // Only the per kg rate changed: recalculate prices, stock is not affected
                     foreach ($purchase->items as $item) {
                         $item->update(['total_price' => round($item->total_kg * $rate, 2)]);
                     }
@@ -249,6 +281,7 @@ class PurchaseController extends Controller
                 // Always recalculate totals from the items
                 $items = $purchase->items()->get();
                 $purchase->rate_per_kg = $rate;
+                $purchase->rate_type = $rateType;
                 $purchase->total_kg = $items->sum('total_kg');
                 $purchase->total_amount = round($items->sum('total_price'), 2);
 
@@ -342,7 +375,12 @@ class PurchaseController extends Controller
     public function setPrice(Request $request, $id): JsonResponse
     {
         $validated = $request->validate([
-            'rate_per_kg' => 'required|numeric|min:0.01',
+            'rate_type' => 'nullable|in:per_kg,per_cylinder',
+            'rate_per_kg' => 'required_unless:rate_type,per_cylinder|nullable|numeric|min:0.01',
+            // per_cylinder: a rate for every item of the purchase
+            'items' => 'required_if:rate_type,per_cylinder|array',
+            'items.*.id' => 'required|integer',
+            'items.*.rate_per_cylinder' => 'required|numeric|min:0.01',
             'paid_amount' => 'nullable|numeric|min:0',
             'payment_method' => [
                 'nullable',
@@ -365,12 +403,20 @@ class PurchaseController extends Controller
 
                 $this->ledger->lockSupplier($purchase->supplier_id);
 
-                $rate = (float) $validated['rate_per_kg'];
+                $rateType = $validated['rate_type'] ?? Purchase::RATE_PER_KG;
+                $cylinderRates = collect($validated['items'] ?? [])->pluck('rate_per_cylinder', 'id');
+
                 foreach ($purchase->items as $item) {
-                    $item->update(['total_price' => round($item->total_kg * $rate, 2)]);
+                    if ($rateType === Purchase::RATE_PER_CYLINDER && ! $cylinderRates->has($item->id)) {
+                        throw ValidationException::withMessages(['items' => $this->missingPriceMessage($rateType)]);
+                    }
+                    $item->update($rateType === Purchase::RATE_PER_CYLINDER
+                        ? ['rate_per_cylinder' => $cylinderRates[$item->id], 'total_price' => round($item->quantity * $cylinderRates[$item->id], 2)]
+                        : ['rate_per_cylinder' => null, 'total_price' => round($item->total_kg * $validated['rate_per_kg'], 2)]);
                 }
 
-                $purchase->rate_per_kg = $rate;
+                $purchase->rate_per_kg = $rateType === Purchase::RATE_PER_KG ? $validated['rate_per_kg'] : null;
+                $purchase->rate_type = $rateType;
                 $purchase->total_amount = round($purchase->items()->sum('total_price'), 2);
                 $purchase->status = Purchase::STATUS_COMPLETED;
                 $purchase->save();
@@ -504,6 +550,7 @@ class PurchaseController extends Controller
             'invoice_number' => $purchase->invoice_number,
             'purchase_date' => $purchase->purchase_date,
             'rate_per_kg' => $purchase->rate_per_kg,
+            'rate_type' => $purchase->rate_type,
             'status' => $purchase->status,
             'description' => $purchase->description,
             'items' => $purchase->items->map(function ($item) {
@@ -515,6 +562,7 @@ class PurchaseController extends Controller
                     'quantity' => $item->quantity,
                     'weight' => $item->weight,
                     'total_kg' => $item->total_kg,
+                    'rate_per_cylinder' => $item->rate_per_cylinder,
                     'total_price' => $item->total_price,
                 ];
             }),
@@ -540,13 +588,15 @@ class PurchaseController extends Controller
      * Weight is copied from the cylinder size into the item, so changing a size's weight later
      * does not change old purchases.
      */
-    private function buildItemRows(array $items, float|string $rate): array
+    private function buildItemRows(array $items, string $rateType, float|string $rate): array
     {
+        $perCylinder = $rateType === Purchase::RATE_PER_CYLINDER;
+
         $sizes = CylinderSize::whereIn('id', collect($items)->pluck('cylinder_size_id'))
             ->get()
             ->keyBy('id');
 
-        return collect($items)->map(function ($item) use ($sizes, $rate) {
+        return collect($items)->map(function ($item) use ($sizes, $rate, $perCylinder) {
             $weight = (float) $sizes[$item['cylinder_size_id']]->weight;
             $totalKg = round($item['quantity'] * $weight, 2);
 
@@ -556,9 +606,23 @@ class PurchaseController extends Controller
                 'quantity' => (int) $item['quantity'],
                 'weight' => $weight,
                 'total_kg' => $totalKg,
-                'total_price' => round($totalKg * $rate, 2),
+                'rate_per_cylinder' => $perCylinder ? (float) $item['rate_per_cylinder'] : null,
+                'total_price' => round($perCylinder ? $item['quantity'] * $item['rate_per_cylinder'] : $totalKg * $rate, 2),
             ];
         })->all();
+    }
+
+    /** Per kg: the rate is given. Per cylinder: every row has its rate. */
+    private function hasPrice(array $validated, string $rateType): bool
+    {
+        return $rateType === Purchase::RATE_PER_CYLINDER
+            ? collect($validated['items'] ?? [])->every(fn ($item) => ! empty($item['rate_per_cylinder']))
+            : ! empty($validated['rate_per_kg']);
+    }
+
+    private function missingPriceMessage(string $rateType): string
+    {
+        return $rateType === Purchase::RATE_PER_CYLINDER ? 'Enter the rate of every cylinder row.' : 'Enter the rate per kg.';
     }
 
     private function ensurePaidNotMoreThanTotal(float $paidAmount, float $totalAmount): void

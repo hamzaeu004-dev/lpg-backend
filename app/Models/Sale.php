@@ -20,7 +20,8 @@ class Sale extends Model
         'invoice_seq',
         'invoice_number',
         'sale_date',
-        'total_amount',
+        'total_amount',      // what the customer has to pay (after the discount)
+        'discount',          // rupees taken off this bill
         'products_amount',
         'service_charges',   // optional service / repair charges on this bill
         'service_note',

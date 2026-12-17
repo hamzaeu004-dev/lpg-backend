@@ -9,6 +9,7 @@ use App\Models\Branch;
 use App\Models\CustomerTransaction;
 use App\Models\CylinderSize;
 use App\Models\Sale;
+use App\Services\BillTotal;
 use App\Services\CustomerLedgerService;
 use App\Services\ProductStockService;
 use App\Services\StockService;
@@ -106,7 +107,8 @@ class SaleController extends Controller
                 // Bill = cylinders + products sold on the same bill + optional service charges
                 $productsAmount = $this->productStock->productsTotal($validated['products'] ?? []);
                 $serviceCharges = round((float) ($validated['service_charges'] ?? 0), 2);
-                $totalAmount = round(collect($rows)->sum('total_price') + $productsAmount + $serviceCharges, 2);
+                $discount = round((float) ($validated['discount'] ?? 0), 2);
+                $totalAmount = BillTotal::afterDiscount(collect($rows)->sum('total_price') + $productsAmount + $serviceCharges, $discount);
                 $paidAmount = round((float) ($validated['paid_amount'] ?? 0), 2);
 
                 // 3. Payment cannot be more than the bill (no customer advance)
@@ -127,6 +129,7 @@ class SaleController extends Controller
                     'invoice_number' => strtoupper($branch->code).'-'.str_pad($seq, 4, '0', STR_PAD_LEFT),
                     'sale_date' => $validated['sale_date'],
                     'total_amount' => $totalAmount,
+                    'discount' => $discount,
                     'products_amount' => $productsAmount,
                     'service_charges' => $serviceCharges,
                     'service_note' => $serviceCharges > 0 ? ($validated['service_note'] ?? null) : null,
@@ -289,7 +292,14 @@ class SaleController extends Controller
                     $sale->service_note = null;
                 }
 
-                $sale->total_amount = round($cylinderTotal + (float) $sale->products_amount + (float) $sale->service_charges, 2);
+                if (array_key_exists('discount', $validated)) {
+                    $sale->discount = round((float) ($validated['discount'] ?? 0), 2);
+                }
+
+                $sale->total_amount = BillTotal::afterDiscount(
+                    $cylinderTotal + (float) $sale->products_amount + (float) $sale->service_charges,
+                    (float) $sale->discount
+                );
 
                 if (array_key_exists('sale_date', $validated)) {
                     $sale->sale_date = $validated['sale_date'];

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Branch\StoreBranchRequest;
 use App\Http\Requests\Branch\UpdateBranchRequest;
 use App\Models\Branch;
+use App\Models\CashEntry;
 use App\Models\Customer;
 use App\Models\MilkEntry;
 use App\Models\MilkParty;
@@ -144,12 +145,13 @@ class BranchController extends Controller
                 || Purchase::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
                 || ProductStockMovement::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
                 || StockTransfer::where('from_branch_id', $branch->id)->orWhere('to_branch_id', $branch->id)->exists()
+                || CashEntry::touchingBranch((int) $branch->id)->exists()
                 || MilkParty::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
                 || MilkEntry::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
                 || Customer::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()) {
                 return response()->json([
                     'status' => false,
-                    'message' => 'This branch has stock, purchases, customers or milk records and cannot be deleted. Deactivate it instead.',
+                    'message' => 'This branch has stock, purchases, customers, cash or milk records and cannot be deleted. Deactivate it instead.',
                 ], 422);
             }
 

@@ -15,7 +15,9 @@ return [
     'pages' => [
         'dashboard' => ['label' => 'Dashboard', 'actions' => ['view']],
         'cylinder-sales' => ['label' => 'Cylinder Sale', 'actions' => ['view', 'create', 'update', 'delete']],
-        'gas-sales' => ['label' => 'Gas Sale', 'actions' => ['view', 'create', 'update', 'delete']],
+        'gas-sales' => ['label' => 'Parchun Sale', 'actions' => ['view', 'create', 'update', 'delete']],
+        // Same prices for every branch; this page also shows the purchase cost
+        'sale-prices' => ['label' => 'Sale Prices', 'actions' => ['view', 'update']],
         'customers' => ['label' => 'Customers', 'actions' => ['view', 'create', 'update', 'delete']],
         'customer-payments' => ['label' => 'Customer Payments & Returns', 'actions' => ['view', 'create', 'update', 'delete']],
         // 'price' = set the price of stock saved without a price (branch users add stock, admin prices it)
@@ -28,9 +30,13 @@ return [
         // 'sell' = sell products only (spare parts) from the Products page
         'products' => ['label' => 'Products', 'actions' => ['view', 'create', 'update', 'delete', 'sell']],
         'expenses' => ['label' => 'Expense', 'actions' => ['view', 'create', 'update', 'delete']],
+        // Cash from / to people, home, bank and other branches
+        'cash-entries' => ['label' => 'Cash In / Out', 'actions' => ['view', 'create', 'update', 'delete']],
         // Milk sale also covers milk customers, waste and sale rates; purchase covers suppliers and the milk report
         'milk-sales' => ['label' => 'Milk Sale & Customers', 'actions' => ['view', 'create', 'update', 'delete']],
         'milk-purchases' => ['label' => 'Milk Purchase, Suppliers & Report', 'actions' => ['view', 'create', 'update', 'delete']],
+        // The owner's own committees, separate from the shop. No other role gets it by default.
+        'committees' => ['label' => 'Committee', 'actions' => ['view', 'create', 'update', 'delete']],
         'branches' => ['label' => 'Branches', 'actions' => ['view', 'create', 'update', 'delete']],
         // Day Book: 'close' = count the cash and send the day, 'approve' = approve / send back (manager)
         'day-book' => ['label' => 'Day Book', 'actions' => ['view', 'close', 'approve']],
@@ -55,7 +61,7 @@ return [
             'is_system' => false,
             'permissions' => '*',
             'except_actions' => ['delete'],
-            'except_pages' => ['users', 'roles'],
+            'except_pages' => ['users', 'roles', 'committees'],
         ],
         'salesman' => [
             'name' => 'Salesman',
@@ -70,6 +76,7 @@ return [
                 'stock.view', 'stock.transfer',
                 'products.view', 'products.sell',
                 'day-book.view', 'day-book.close',
+                'cash-entries.view', 'cash-entries.create',
                 'milk-sales.view', 'milk-sales.create',
             ],
         ],

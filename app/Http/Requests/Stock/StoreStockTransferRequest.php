@@ -20,11 +20,14 @@ class StoreStockTransferRequest extends FormRequest
             // Sending branch (a branch user always sends from their own branch, see UseUserBranch)
             'branch_id' => ['required', 'integer', $activeBranch],
             'to_branch_id' => ['required', 'integer', 'different:branch_id', $activeBranch],
-            'cylinder_size_id' => 'required|integer|exists:cylinder_sizes,id',
-            'regulator_number' => 'required|integer|in:20,22',
-            'condition' => 'required|in:filled,empty',
-            'quantity' => 'required|integer|min:1|max:100000',
             'note' => 'nullable|string|max:255',
+
+            // Each item = cylinders of one weight + regulator, filled or empty
+            'items' => 'required|array|min:1|max:100',
+            'items.*.cylinder_size_id' => 'required|integer|exists:cylinder_sizes,id',
+            'items.*.regulator_number' => 'required|integer|in:20,22',
+            'items.*.condition' => 'required|in:filled,empty',
+            'items.*.quantity' => 'required|integer|min:1|max:100000',
         ];
     }
 

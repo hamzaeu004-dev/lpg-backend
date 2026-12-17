@@ -35,6 +35,7 @@ class StoreGasSaleRequest extends FormRequest
 
             // Products sold on the same bill (optional). If sent, they replace the old products ([] removes all).
             // Optional service / repair charges on the same bill
+            'discount' => 'nullable|numeric|min:0',   // rupees off the bill, not a percentage
             'service_charges' => 'nullable|numeric|min:0',
             'service_note' => 'nullable|string|max:255',
             'products' => 'sometimes|array',

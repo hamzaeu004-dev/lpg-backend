@@ -14,6 +14,7 @@ class PurchaseItem extends Model
         'quantity',
         'weight',
         'total_kg',
+        'rate_per_cylinder',   // gas refill priced per cylinder
         'cylinder_price',
         'gas_price',
         'total_price',

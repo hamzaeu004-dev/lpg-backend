@@ -99,7 +99,7 @@ class CylinderPurchaseController extends Controller
                     'purchase_type' => Purchase::TYPE_NEW_CYLINDER,
                     'supplier_id' => $validated['supplier_id'],
                     'branch_id' => $validated['branch_id'],
-                    'invoice_number' => $validated['invoice_number'],
+                    'invoice_number' => $validated['invoice_number'] ?? Purchase::nextInvoiceNumber($validated['branch_id'], Purchase::TYPE_NEW_CYLINDER, lock: true),
                     'purchase_date' => $validated['purchase_date'],
                     'rate_per_kg' => null,
                     'total_kg' => collect($rows)->sum('total_kg'),

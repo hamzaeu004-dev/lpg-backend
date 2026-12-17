@@ -4,6 +4,8 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\CylinderSizeController;
 use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\CylinderPurchaseController;
+use App\Http\Controllers\Api\CashEntryController;
+use App\Http\Controllers\Api\CommitteeController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\PurchaseController;
@@ -13,6 +15,7 @@ use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\StockTransferController;
 use App\Http\Controllers\Api\BranchController;
 use App\Http\Controllers\Api\SaleController;
+use App\Http\Controllers\Api\SalePriceController;
 use App\Http\Controllers\Api\GasSaleController;
 use App\Http\Controllers\Api\CustomerPaymentController;
 use App\Http\Controllers\Api\CylinderReturnController;
@@ -84,11 +87,20 @@ Route::prefix('expenses')->controller(ExpenseController::class)->group(function 
     Route::delete('/delete/{id}', 'destroy')->middleware('permission:expenses.delete');
 });
 
+// Cash In / Out: people, home, bank and branch to branch (only counted in the Day Book)
+Route::prefix('cash-entries')->controller(CashEntryController::class)->group(function () {
+    Route::get('/', 'index')->middleware('permission:cash-entries.view');
+    Route::post('/store', 'store')->middleware('permission:cash-entries.create');
+    Route::put('/update/{id}', 'update')->middleware('permission:cash-entries.update');
+    Route::delete('/delete/{id}', 'destroy')->middleware('permission:cash-entries.delete');
+});
+
 // Gas (refill) purchase
 Route::prefix('purchases')->controller(PurchaseController::class)->group(function () {
     Route::get('/', 'index')->middleware('permission:gas-purchases.view');
     Route::post('/store', 'store')->middleware('permission:gas-purchases.create');
     Route::get('/show/{id}', 'show')->middleware('permission:gas-purchases.view');
+    Route::get('/next-number', 'nextNumber')->middleware('permission:gas-purchases.create|cylinder-purchases.create');
     Route::put('/update/{id}', 'update')->middleware('permission:gas-purchases.update');
     // Admin sets the price of stock a branch user saved without price
     Route::post('/set-price/{id}', 'setPrice')->middleware('permission:gas-purchases.price');
@@ -129,6 +141,8 @@ Route::prefix('stock-transfers')->controller(StockTransferController::class)->gr
 Route::prefix('stocks')->controller(StockController::class)->group(function () {
     Route::get('/', 'index')->middleware('permission:stock.view|cylinder-sales.create|gas-sales.create');
     Route::post('/opening', 'opening')->middleware('permission:stock.create');
+    Route::put('/update/{id}', 'update')->middleware('permission:stock.update');
+    Route::delete('/delete/{id}', 'destroy')->middleware('permission:stock.delete');
 });
 
 Route::prefix('branches')->controller(BranchController::class)->group(function () {
@@ -139,6 +153,13 @@ Route::prefix('branches')->controller(BranchController::class)->group(function (
 });
 
 // Cylinder sale
+// One sale price for every branch: gas per kg and each cylinder
+Route::prefix('sale-prices')->controller(SalePriceController::class)->group(function () {
+    Route::get('/', 'index')->middleware('permission:sale-prices.view');
+    Route::get('/current', 'current'); // every user: the sale forms fill these prices in
+    Route::post('/store', 'store')->middleware('permission:sale-prices.update');
+});
+
 Route::prefix('sales')->controller(SaleController::class)->group(function () {
     Route::get('/', 'index')->middleware('permission:cylinder-sales.view');
     Route::post('/store', 'store')->middleware('permission:cylinder-sales.create');
@@ -278,6 +299,20 @@ Route::prefix('milk')->group(function () {
     Route::post('/rates', [MilkReportController::class, 'saveRates'])->middleware('permission:milk-sales.update');
     // Shows purchase cost and profit, so it goes with the purchase permission
     Route::get('/report', [MilkReportController::class, 'index'])->middleware('permission:milk-purchases.view');
+});
+
+// ---------- Committee (the owner's own, not shop cash) ----------
+Route::prefix('committees')->controller(CommitteeController::class)->group(function () {
+    Route::get('/', 'index')->middleware('permission:committees.view');
+    Route::get('/show/{id}', 'show')->middleware('permission:committees.view');
+    Route::post('/store', 'store')->middleware('permission:committees.create');
+    Route::put('/update/{id}', 'update')->middleware('permission:committees.update');
+    Route::delete('/delete/{id}', 'destroy')->middleware('permission:committees.delete');
+    // {id} = member: installment received, pot given
+    Route::post('/collect/{id}', 'collect')->middleware('permission:committees.create')->name('committees.collect');
+    Route::post('/pay-out/{id}', 'payOut')->middleware('permission:committees.create');
+    Route::delete('/pay-out/{id}', 'undoPayOut')->middleware('permission:committees.delete');
+    Route::delete('/payment/{id}', 'deletePayment')->middleware('permission:committees.delete');
 });
 
 // Dashboard and reports (read only)

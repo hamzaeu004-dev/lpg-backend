@@ -55,7 +55,7 @@ class OpenCylinderController extends Controller
                 'data' => [
                     'cylinders' => $cylinders,
                     // Gas still available for loose sale (open cylinders only)
-                    'available_kg' => round($cylinders->where('status', OpenCylinder::STATUS_OPEN)->sum(fn ($c) => (float) $c->remaining_kg), 3),
+                    'available_kg' => round($cylinders->where('status', OpenCylinder::STATUS_OPEN)->sum(fn ($c) => max((float) $c->remaining_kg, 0)), 3),
                 ],
             ], 200);
 

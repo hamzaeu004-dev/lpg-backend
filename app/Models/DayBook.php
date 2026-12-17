@@ -29,6 +29,7 @@ class DayBook extends Model
         'other_out',
         'handed_over',
         'kept_cash',
+        'received_on',   // main branch day that counts handed_over as Cash in (set on approve)
         'reason',
         'status',
         'sent_by',
@@ -50,6 +51,7 @@ class DayBook extends Model
         'other_out' => 'decimal:2',
         'handed_over' => 'decimal:2',
         'kept_cash' => 'decimal:2',
+        'received_on' => 'date:Y-m-d',
         'sent_at' => 'datetime',
         'reviewed_at' => 'datetime',
     ];

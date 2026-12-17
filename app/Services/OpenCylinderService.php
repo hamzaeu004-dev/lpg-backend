@@ -10,8 +10,10 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Loose gas comes out of "open" shop cylinders.
- * - open():      1 filled cylinder leaves stock and becomes an open cylinder with its full gas
- * - allocate():  a gas sale takes its kg from the oldest open cylinders of that branch
+ * - open():      1 filled (commercial) cylinder leaves stock and becomes an open cylinder.
+ *                Its parchun loss (e.g. 3 kg) is kept aside: total_kg = weight - loss.
+ * - allocate():  a gas sale takes its kg from the oldest open cylinders of that branch.
+ *                The loss kg is never sold: the cylinder closes when its sellable gas is used.
  * - release():   editing / deleting a gas sale puts the kg back
  * - markEmpty(): a cylinder that is (nearly) finished goes back to stock as 1 empty cylinder
  * Always call these inside DB::transaction.
@@ -29,6 +31,14 @@ class OpenCylinderService
     {
         $size = CylinderSize::findOrFail($cylinderSizeId);
 
+        if (! $size->for_parchun) {
+            throw ValidationException::withMessages([
+                'cylinder_size_id' => 'Only commercial cylinders can be opened for parchun.',
+            ]);
+        }
+
+        $sellableKg = round(max((float) $size->weight - (float) $size->parchun_loss_kg, 0), 3);
+
         // 1 filled cylinder leaves the stock (422 if there is none)
         $this->stock->adjust($branchId, $cylinderSizeId, $regulatorNumber, filledChange: -1, emptyChange: 0);
 
@@ -36,8 +46,9 @@ class OpenCylinderService
             'branch_id' => $branchId,
             'cylinder_size_id' => $cylinderSizeId,
             'regulator_number' => $regulatorNumber,
-            'total_kg' => $size->weight,
-            'remaining_kg' => $size->weight,
+            'total_kg' => $sellableKg,
+            'remaining_kg' => $sellableKg,
+            'loss_kg' => $size->parchun_loss_kg,
             'status' => OpenCylinder::STATUS_OPEN,
             'opened_on' => $openedOn,
             'description' => $description,
@@ -59,7 +70,7 @@ class OpenCylinderService
             ->lockForUpdate()
             ->get();
 
-        $available = round($cylinders->sum(fn ($c) => (float) $c->remaining_kg), 3);
+        $available = round($cylinders->sum(fn ($c) => max((float) $c->remaining_kg, 0)), 3);
 
         if ($available < $needed) {
             throw ValidationException::withMessages([

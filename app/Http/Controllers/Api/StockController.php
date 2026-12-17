@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Stock\StoreOpeningStockRequest;
 use App\Models\Stock;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -120,6 +121,69 @@ class StockController extends Controller
             return response()->json([
                 'status' => false,
                 'message' => 'Unable to save opening stock.',
+                'error' => config('app.debug') ? $e->getMessage() : null,
+            ], 500);
+        }
+    }
+
+    /** Fix a wrong count: the filled and empty numbers sent replace the current ones */
+    public function update(Request $request, $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'filled_quantity' => 'required|integer|min:0',
+            'empty_quantity' => 'required|integer|min:0',
+        ]);
+
+        try {
+            $stock = DB::transaction(function () use ($validated, $id) {
+                $stock = Stock::lockForUpdate()->findOrFail($id);
+                $stock->update($validated);
+
+                return $stock;
+            });
+
+            return response()->json([
+                'status' => true,
+                'message' => 'Stock updated successfully.',
+                'data' => $stock->load(['branch:id,name,code', 'cylinderSize']),
+            ], 200);
+
+        } catch (ModelNotFoundException $e) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Stock not found.',
+            ], 404);
+
+        } catch (Throwable $e) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Unable to update stock.',
+                'error' => config('app.debug') ? $e->getMessage() : null,
+            ], 500);
+        }
+    }
+
+    /** Remove a stock row added by mistake (its cylinders leave the stock) */
+    public function destroy($id): JsonResponse
+    {
+        try {
+            DB::transaction(fn () => Stock::lockForUpdate()->findOrFail($id)->delete());
+
+            return response()->json([
+                'status' => true,
+                'message' => 'Stock deleted successfully.',
+            ], 200);
+
+        } catch (ModelNotFoundException $e) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Stock not found.',
+            ], 404);
+
+        } catch (Throwable $e) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Unable to delete stock.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }

@@ -2,6 +2,7 @@
 
 namespace App\Models\Concerns;
 
+use App\Models\Branch;
 use App\Models\DayBook;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -52,7 +53,7 @@ trait LockedByDayBook
 
         if ($closed) {
             throw ValidationException::withMessages([
-                'day_book' => 'The Day Book of '.Carbon::parse($day)->format('d M Y').' is closed for this branch. '
+                'day_book' => 'The Day Book of '.Carbon::parse($day)->format('d M Y').' is closed for '.(Branch::whereKey($branchId)->value('name') ?? 'this branch').'. '
                     .'Entries of that day cannot be added, changed or deleted unless the manager sends it back for review.',
             ]);
         }

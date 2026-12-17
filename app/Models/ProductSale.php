@@ -23,7 +23,8 @@ class ProductSale extends Model
         'invoice_seq',
         'invoice_number',
         'sale_date',
-        'total_amount',
+        'total_amount',      // what the customer has to pay (after the discount)
+        'discount',          // rupees taken off this bill
         'paid_amount',
         'payment_method',
         'reference_no',
