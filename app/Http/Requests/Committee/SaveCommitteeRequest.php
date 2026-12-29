@@ -14,33 +14,40 @@ class SaveCommitteeRequest extends FormRequest
 
     public function rules(): array
     {
-        $members = is_array($this->input('members')) ? count($this->input('members')) : 0;
-
         return [
             'name' => 'required|string|max:100',
-            'installment_amount' => 'required|numeric|min:1|max:99999999',
-            // Daily committee: days from one parchi to the next. Empty = monthly
+            'installment_amount' => 'required|numeric|min:1|max:99999999', // usual amount of a member
+            // Daily committee: days from one committee to the next. Empty = monthly
             'round_days' => 'nullable|integer|between:1,365',
+            'total_rounds' => 'required|integer|between:1,600',
             'start_date' => 'required|date_format:Y-m-d',
             'note' => 'nullable|string|max:255',
 
-            'members' => 'required|array|min:2|max:100',
+            'members' => 'required|array|min:1|max:200',
             'members.*.id' => 'nullable|integer|distinct', // empty = new member
             'members.*.name' => 'required|string|max:100',
             'members.*.phone' => 'nullable|string|max:30',
-            // As many turns as members, each one used once
-            'members.*.turn' => "required|integer|distinct|between:1,{$members}",
+            'members.*.installment_amount' => 'required|numeric|min:1|max:99999999',
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            if ((int) $this->input('round_days') * (int) $this->input('total_rounds') > 3660) {
+                $validator->errors()->add('total_rounds', 'The committee cannot be longer than 10 years.');
+            }
+        });
     }
 
     public function messages(): array
     {
         return [
-            'round_days.between' => 'The parchi days must be between 1 and 365.',
-            'members.min' => 'A committee needs at least 2 members.',
+            'round_days.between' => 'The committee days must be between 1 and 365.',
+            'total_rounds.required' => 'Write how many times the committee comes out.',
+            'members.min' => 'Add at least one member.',
             'members.*.name.required' => 'Write the name of every member.',
-            'members.*.turn.distinct' => 'Two members have the same turn.',
-            'members.*.turn.between' => 'A turn must be between 1 and the number of members.',
+            'members.*.installment_amount.required' => 'Write the installment of every member.',
         ];
     }
 
@@ -53,6 +60,7 @@ class SaveCommitteeRequest extends FormRequest
             'name' => $data['name'],
             'installment_amount' => $data['installment_amount'],
             'round_days' => $data['round_days'] ?? null,
+            'total_rounds' => $data['total_rounds'],
             // A monthly committee always starts on the first day of the month
             'start_date' => empty($data['round_days']) ? substr($data['start_date'], 0, 8).'01' : $data['start_date'],
             'note' => $data['note'] ?? null,

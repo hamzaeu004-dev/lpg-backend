@@ -25,6 +25,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission' => \App\Http\Middleware\CheckPermission::class,
             // A user tied to a branch always works in that branch
             'user.branch' => \App\Http\Middleware\UseUserBranch::class,
+            // The same entry sent twice is saved once
+            'once' => \App\Http\Middleware\IgnoreRepeatedRequest::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

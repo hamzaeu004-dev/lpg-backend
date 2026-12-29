@@ -7,6 +7,10 @@ use App\Http\Requests\Branch\StoreBranchRequest;
 use App\Http\Requests\Branch\UpdateBranchRequest;
 use App\Models\Branch;
 use App\Models\CashEntry;
+use App\Models\VehicleExpense;
+use App\Models\VehicleReceipt;
+use App\Models\Staff;
+use App\Models\StaffPayment;
 use App\Models\Customer;
 use App\Models\MilkEntry;
 use App\Models\MilkParty;
@@ -146,6 +150,10 @@ class BranchController extends Controller
                 || ProductStockMovement::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
                 || StockTransfer::where('from_branch_id', $branch->id)->orWhere('to_branch_id', $branch->id)->exists()
                 || CashEntry::touchingBranch((int) $branch->id)->exists()
+                || VehicleReceipt::where('branch_id', $branch->id)->exists()
+                || Staff::where('branch_id', $branch->id)->exists()
+                || StaffPayment::where('branch_id', $branch->id)->exists()
+                || VehicleExpense::where('branch_id', $branch->id)->exists()
                 || MilkParty::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
                 || MilkEntry::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()
                 || Customer::withoutGlobalScope('user_branch')->where('branch_id', $branch->id)->exists()) {

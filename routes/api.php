@@ -6,6 +6,9 @@ use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\CylinderPurchaseController;
 use App\Http\Controllers\Api\CashEntryController;
 use App\Http\Controllers\Api\CommitteeController;
+use App\Http\Controllers\Api\VehicleController;
+use App\Http\Controllers\Api\AssetController;
+use App\Http\Controllers\Api\PayrollController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\PurchaseController;
@@ -47,7 +50,7 @@ Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,
 
 // ---------- Everything below needs a valid login token ----------
 // user.branch: a user tied to a branch only works in that branch (branch_id is forced to theirs)
-Route::middleware(['auth:sanctum', 'user.branch'])->group(function () {
+Route::middleware(['auth:sanctum', 'user.branch', 'once'])->group(function () {
 
 Route::get('/me', [AuthController::class, 'me']);
 Route::post('/logout', [AuthController::class, 'logout']);
@@ -308,15 +311,67 @@ Route::prefix('committees')->controller(CommitteeController::class)->group(funct
     Route::post('/store', 'store')->middleware('permission:committees.create');
     Route::put('/update/{id}', 'update')->middleware('permission:committees.update');
     Route::delete('/delete/{id}', 'destroy')->middleware('permission:committees.delete');
-    // {id} = member: installment received, pot given
+    // {id} = member: installment received, committee money given (delete: {id} = that entry)
+    // {id} = committee: tick sheet of a date, and saving all ticked members
+    Route::get('/sheet/{id}', 'sheet')->middleware('permission:committees.view');
+    Route::post('/collect-many/{id}', 'collectMany')->middleware('permission:committees.create');
     Route::post('/collect/{id}', 'collect')->middleware('permission:committees.create')->name('committees.collect');
     Route::post('/pay-out/{id}', 'payOut')->middleware('permission:committees.create');
     Route::delete('/pay-out/{id}', 'undoPayOut')->middleware('permission:committees.delete');
     Route::delete('/payment/{id}', 'deletePayment')->middleware('permission:committees.delete');
 });
 
+// ---------- Owner's personal loans. 'owner' is no real permission, so only the super admin passes ----------
+Route::prefix('owner-ledger')->controller(\App\Http\Controllers\Api\OwnerLedgerController::class)->middleware('permission:owner')->group(function () {
+    Route::get('/', 'index');
+    Route::post('/parties', 'storeParty');
+    Route::post('/parties/{uid}/entries', 'storeEntry');
+    Route::put('/parties/{uid}/phone', 'updatePhone');
+    Route::delete('/parties/{uid}', 'destroyParty');
+    Route::post('/import', 'import');
+});
+
 // Dashboard and reports (read only)
 Route::get('/dashboard', [DashboardController::class, 'index'])->middleware('permission:dashboard.view');
 Route::get('/reports', [ReportController::class, 'index'])->middleware('permission:reports.view');
+
+// ---------- Vehicles and their expenses (not shop cash) ----------
+Route::prefix('vehicles')->controller(VehicleController::class)->group(function () {
+    Route::get('/', 'index')->middleware('permission:vehicles.view');
+    Route::get('/show/{id}', 'show')->middleware('permission:vehicles.view');
+    Route::post('/store', 'store')->middleware('permission:vehicles.create');
+    Route::put('/update/{id}', 'update')->middleware('permission:vehicles.update');
+    Route::delete('/delete/{id}', 'destroy')->middleware('permission:vehicles.delete');
+
+    Route::post('/expenses/store/{vehicleId}', 'storeExpense')->middleware('permission:vehicles.create');
+    Route::put('/expenses/update/{id}', 'updateExpense')->middleware('permission:vehicles.update');
+    Route::delete('/expenses/delete/{id}', 'destroyExpense')->middleware('permission:vehicles.delete');
+
+    // Earnings (jobs) and the money received for them
+    Route::post('/incomes/store/{vehicleId}', 'storeIncome')->middleware('permission:vehicles.create');
+    Route::put('/incomes/update/{id}', 'updateIncome')->middleware('permission:vehicles.update');
+    Route::delete('/incomes/delete/{id}', 'destroyIncome')->middleware('permission:vehicles.delete');
+    Route::post('/incomes/receive/{incomeId}', 'receive')->middleware('permission:vehicles.create');
+    Route::delete('/receipts/delete/{id}', 'destroyReceipt')->middleware('permission:vehicles.delete');
+});
+
+// ---------- Assets: what the business owns and what it is worth ----------
+Route::prefix('assets')->controller(AssetController::class)->group(function () {
+    Route::get('/', 'index')->middleware('permission:assets.view');
+    Route::post('/store', 'store')->middleware('permission:assets.create');
+    Route::put('/update/{id}', 'update')->middleware('permission:assets.update');
+    Route::delete('/delete/{id}', 'destroy')->middleware('permission:assets.delete');
+});
+
+// ---------- Payroll: staff, salary and advance ----------
+Route::prefix('payroll')->controller(PayrollController::class)->group(function () {
+    Route::get('/', 'index')->middleware('permission:payroll.view');
+    Route::get('/show/{id}', 'show')->middleware('permission:payroll.view');
+    Route::post('/staff/store', 'store')->middleware('permission:payroll.create');
+    Route::put('/staff/update/{id}', 'update')->middleware('permission:payroll.update');
+    Route::delete('/staff/delete/{id}', 'destroy')->middleware('permission:payroll.delete');
+    Route::post('/pay/{staffId}', 'pay')->middleware('permission:payroll.create');
+    Route::delete('/payments/delete/{id}', 'destroyPayment')->middleware('permission:payroll.delete');
+});
 
 }); // end of auth:sanctum group

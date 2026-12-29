@@ -28,6 +28,26 @@ class DayBookController extends Controller
     }
 
     /**
+     * A manager who sits in the main branch checks the day books of every branch, so for these calls
+     * the "own branch only" lock is lifted (in memory, for this request only; the user is not changed).
+     */
+    private function asHeadOffice(Request $request): void
+    {
+        $user = $request->user();
+
+        if ($user->is_super_admin || ! $user->branch_id || (int) $user->branch_id !== Branch::mainId()
+            || ! $user->hasPermission('day-book.approve')) {
+            return;
+        }
+
+        $user->branch_id = null;
+        $user->syncOriginalAttribute('branch_id');
+        // user.branch put the manager's branch in the request; it must not filter the list
+        $request->query->remove('branch_id');
+        $request->request->remove('branch_id');
+    }
+
+    /**
      * One branch's day: live entries and totals, the day book (if sent) and earlier days not closed yet.
      * Query: branch_id (forced for branch users), date (default today)
      */
@@ -183,6 +203,8 @@ class DayBookController extends Controller
      */
     public function list(Request $request): JsonResponse
     {
+        $this->asHeadOffice($request);
+
         try {
             $filters = $request->validate([
                 'status' => 'nullable|in:sent,review,approved',
@@ -234,8 +256,10 @@ class DayBookController extends Controller
     }
 
     /** One day book with its entries */
-    public function show($id): JsonResponse
+    public function show(Request $request, $id): JsonResponse
     {
+        $this->asHeadOffice($request);
+
         try {
             $book = DayBook::with(['branch:id,name,code', 'sender:id,name', 'reviewer:id,name'])->findOrFail($id);
             $date = $book->book_date->toDateString();
@@ -274,6 +298,7 @@ class DayBookController extends Controller
         // Outside try: an invalid date returns Laravel's normal 422 response.
         // The app runs in UTC, so allow "tomorrow" to cover the local date.
         $validated = $request->validate(['date' => 'nullable|date|before_or_equal:tomorrow']);
+        $this->asHeadOffice($request);
 
         try {
             $book = DB::transaction(function () use ($validated, $request, $id) {
@@ -334,6 +359,8 @@ class DayBookController extends Controller
     /** Manager: the cash does not match, send it back to the branch with a note (the day opens again) */
     public function review(ReviewDayBookRequest $request, $id): JsonResponse
     {
+        $this->asHeadOffice($request);
+
         try {
             $book = DayBook::findOrFail($id);
 
@@ -424,6 +451,8 @@ class DayBookController extends Controller
      */
     public function notifications(Request $request): JsonResponse
     {
+        $this->asHeadOffice($request);
+
         try {
             $user = $request->user();
             $approver = $user->hasPermission('day-book.approve');

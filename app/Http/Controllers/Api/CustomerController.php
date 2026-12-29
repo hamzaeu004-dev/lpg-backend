@@ -151,6 +151,8 @@ class CustomerController extends Controller
             if (($data['cylinder_ownership'] ?? 'own') === 'own') {
                 $data['issued_cylinders'] = 0;
                 $data['security_deposit'] = 0;
+            } else {
+                $data['own_regulator'] = null; // the regulator is noted for own cylinders only
             }
 
             // Old dues are a ledger entry, not a customer column
@@ -221,6 +223,8 @@ class CustomerController extends Controller
             if (($data['cylinder_ownership'] ?? null) === 'own') {
                 $data['issued_cylinders'] = 0;
                 $data['security_deposit'] = 0;
+            } elseif (($data['cylinder_ownership'] ?? null) === 'ours') {
+                $data['own_regulator'] = null;
             }
 
             $hasOpening = array_key_exists('opening_balance', $data);

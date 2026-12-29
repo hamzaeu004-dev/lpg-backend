@@ -28,6 +28,7 @@ class StoreSupplierRequest extends FormRequest
             'email' => 'nullable|email|max:255',
             'address' => 'nullable|string',
             'status' => 'sometimes|boolean',
+            'opening_balance' => 'nullable|numeric|min:0|max:999999999', // old dues we owe
         ];
     }
 }

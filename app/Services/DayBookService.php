@@ -4,6 +4,9 @@ namespace App\Services;
 
 use App\Models\Branch;
 use App\Models\CashEntry;
+use App\Models\VehicleExpense;
+use App\Models\VehicleReceipt;
+use App\Models\StaffPayment;
 use App\Models\CustomerTransaction;
 use App\Models\DayBook;
 use App\Models\Expense;
@@ -102,6 +105,30 @@ class DayBookService
             ->each(fn ($p) => $rows->push($this->row($p->direction,
                 $p->direction === 'out' ? 'Milk supplier payment' : ($p->entry ? 'Milk sale' : 'Milk customer payment'),
                 $p->entry?->ref, $p->party?->name ?? 'Walk-in', $p->payment_method, $p->amount, $p->created_at)));
+
+        // Vehicles: money received for their jobs and money spent on them
+        VehicleReceipt::with('income.vehicle')
+            ->where('branch_id', $branchId)
+            ->whereDate('payment_date', $date)
+            ->get()
+            ->each(fn ($r) => $rows->push($this->row('in', 'Vehicle earning', $r->income->vehicle->plate_number,
+                $r->income->party_name, $r->payment_method, $r->amount, $r->created_at)));
+
+        VehicleExpense::with('vehicle')
+            ->where('branch_id', $branchId)
+            ->whereDate('expense_date', $date)
+            ->get()
+            ->each(fn ($e) => $rows->push($this->row('out', 'Vehicle expense', $e->vehicle->plate_number,
+                $e->title ?: ucfirst($e->kind), $e->payment_method, $e->amount, $e->created_at)));
+
+        // Payroll: advances and salaries paid from this branch
+        StaffPayment::with('staff:id,name')
+            ->where('branch_id', $branchId)
+            ->where('amount', '>', 0)
+            ->whereDate('payment_date', $date)
+            ->get()
+            ->each(fn ($p) => $rows->push($this->row('out', $p->type === StaffPayment::ADVANCE ? 'Staff advance' : 'Staff salary', null,
+                $p->staff->name, $p->payment_method, $p->amount, $p->created_at)));
 
         // Cash In / Out. A transfer is Out for the branch that gives and In for the one that gets.
         CashEntry::touchingBranch($branchId)
@@ -276,6 +303,9 @@ class DayBookService
             ->merge(Expense::withoutGlobalScope('user_branch')->where('branch_id', $branchId)->whereBetween('expense_date', [$from, $to])->pluck('expense_date'))
             ->merge(MilkPayment::withoutGlobalScope('user_branch')->where('branch_id', $branchId)->whereBetween('payment_date', [$from, $to])->pluck('payment_date'))
             ->merge(MilkEntry::withoutGlobalScope('user_branch')->where('branch_id', $branchId)->where('kind', 'sale')->whereBetween('entry_date', [$from, $to])->pluck('entry_date'))
+            ->merge(VehicleReceipt::where('branch_id', $branchId)->whereBetween('payment_date', [$from, $to])->pluck('payment_date'))
+            ->merge(VehicleExpense::where('branch_id', $branchId)->whereBetween('expense_date', [$from, $to])->pluck('expense_date'))
+            ->merge(StaffPayment::where('branch_id', $branchId)->where('amount', '>', 0)->whereBetween('payment_date', [$from, $to])->pluck('payment_date'))
             ->merge(CashEntry::touchingBranch($branchId)->whereBetween('entry_date', [$from, $to])->pluck('entry_date'))
             ->merge($this->receivedFromBranches($branchId)->whereBetween('received_on', [$from, $to])->pluck('received_on'))
             ->map(fn ($d) => Carbon::parse($d)->toDateString())

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Stock;
 
+use App\Models\Stock;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -25,7 +26,7 @@ class StoreStockTransferRequest extends FormRequest
             // Each item = cylinders of one weight + regulator, filled or empty
             'items' => 'required|array|min:1|max:100',
             'items.*.cylinder_size_id' => 'required|integer|exists:cylinder_sizes,id',
-            'items.*.regulator_number' => 'required|integer|in:20,22',
+            'items.*.regulator_number' => 'required|integer|in:'.implode(',', Stock::REGULATORS),
             'items.*.condition' => 'required|in:filled,empty',
             'items.*.quantity' => 'required|integer|min:1|max:100000',
         ];

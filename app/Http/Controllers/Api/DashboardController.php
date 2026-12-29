@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\CylinderValueService;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Customer;
@@ -16,6 +17,8 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Stock;
 use App\Models\SupplierTransaction;
+use App\Models\VehicleReceipt;
+use App\Models\StaffPayment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -55,7 +58,9 @@ class DashboardController extends Controller
 
             $salesTotal = (float) (clone $cylinderSales)->sum('total_amount') + (float) (clone $gasSales)->sum('total_amount');
             $purchasesTotal = (float) (clone $purchases)->sum('total_amount');
-            $expensesTotal = (float) (clone $expenses)->sum('amount');
+            $salaries = StaffPayment::expenseBetween($from, $to, $branchId);
+            $expensesTotal = (float) (clone $expenses)->sum('amount')
+                + (float) (clone $salaries)->sum(DB::raw('amount + advance_deducted'));
 
             // Gas sold in kg = gas inside sold cylinders + loose gas
             $soldKg = (float) SaleItem::whereIn('sale_id', (clone $cylinderSales)->select('id'))->sum('total_kg')
@@ -76,10 +81,11 @@ class DashboardController extends Controller
             $stockRows = Stock::query()
                 ->join('cylinder_sizes', 'cylinder_sizes.id', '=', 'stocks.cylinder_size_id')
                 ->when($branchId, fn ($q) => $q->where('stocks.branch_id', $branchId))
-                ->get(['stocks.filled_quantity', 'stocks.empty_quantity', 'cylinder_sizes.filled_value', 'cylinder_sizes.empty_value']);
+                ->get(['stocks.cylinder_size_id', 'stocks.filled_quantity', 'stocks.empty_quantity', 'cylinder_sizes.empty_value']);
+            $filledValues = app(CylinderValueService::class)->filledValues();
             $filled = (int) $stockRows->sum('filled_quantity');
             $empty = (int) $stockRows->sum('empty_quantity');
-            $stockValue = $stockRows->sum(fn ($s) => $s->filled_quantity * (float) $s->filled_value + $s->empty_quantity * (float) $s->empty_value);
+            $stockValue = $stockRows->sum(fn ($s) => $s->filled_quantity * ($filledValues[$s->cylinder_size_id] ?? 0) + $s->empty_quantity * (float) $s->empty_value);
 
             // Our cylinders with customers = issued to keep + empties not returned yet
             $pendingEmpties = max(0, (int) SaleItem::sum(DB::raw('quantity - empty_returned')) - (int) CylinderReturn::withoutGlobalScope('user_branch')->sum('quantity'));
@@ -103,7 +109,7 @@ class DashboardController extends Controller
                         'purchases_kg' => round((float) (clone $purchases)->sum('total_kg'), 2),
                         'purchases_count' => (clone $purchases)->count(),
                         'expenses' => round($expensesTotal, 2),
-                        'expenses_count' => (clone $expenses)->count(),
+                        'expenses_count' => (clone $expenses)->count() + (clone $salaries)->count(),
                         // Simple result: sales - purchases - expenses (not an accounting profit)
                         'net' => round($salesTotal - $purchasesTotal - $expensesTotal, 2),
                         'received' => round($receivedByMethod->sum(), 2),
@@ -150,7 +156,7 @@ class DashboardController extends Controller
 
     /**
      * Money actually received, per payment method. Same entries as "in" in the Day Book:
-     * customer payments (incl. paid with a sale), walk-in gas / product sales and milk.
+     * customer payments (incl. paid with a sale), walk-in gas / product sales, milk and vehicle earnings.
      */
     private function receivedByMethod(string $from, string $to, ?int $branchId): Collection
     {
@@ -160,6 +166,7 @@ class DashboardController extends Controller
             [GasSale::whereNull('customer_id'), 'sale_date', 'paid_amount'],
             [ProductSale::whereNull('customer_id'), 'sale_date', 'paid_amount'],
             [MilkPayment::where('direction', 'in'), 'payment_date', 'amount'],
+            [VehicleReceipt::query(), 'payment_date', 'amount'],
         ];
 
         return collect($sources)
@@ -226,6 +233,7 @@ class DashboardController extends Controller
         $add($branch(GasSale::query())->whereBetween('sale_date', [$from, $to])->get(['sale_date', 'total_amount']), 'sale_date', 'total_amount', 'sales');
         $add($branch(Purchase::query())->whereBetween('purchase_date', [$from, $to])->get(['purchase_date', 'total_amount']), 'purchase_date', 'total_amount', 'purchases');
         $add($branch(Expense::query())->whereBetween('expense_date', [$from, $to])->get(['expense_date', 'amount']), 'expense_date', 'amount', 'expenses');
+        $add(StaffPayment::expenseBetween($from, $to, $branchId)->selectRaw('payment_date, amount + advance_deducted AS total')->get(), 'payment_date', 'total', 'expenses');
 
         return array_values($buckets);
     }

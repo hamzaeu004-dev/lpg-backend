@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Sale;
 
+use App\Models\Stock;
 use App\Models\CustomerTransaction;
 use App\Models\SaleItem;
 use App\Models\Customer;
@@ -26,7 +27,7 @@ class StoreSaleRequest extends FormRequest
 
             'items' => 'required|array|min:1',
             'items.*.cylinder_size_id' => 'required|exists:cylinder_sizes,id',
-            'items.*.regulator_number' => 'required|integer|in:20,22',
+            'items.*.regulator_number' => 'required|integer|in:'.implode(',', Stock::REGULATORS),
             'items.*.sale_for' => 'required|in:home,shop',   // this cylinder is for the customer's home or shop
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.rate_type' => ['required', Rule::in(SaleItem::RATE_TYPES)],
@@ -35,7 +36,7 @@ class StoreSaleRequest extends FormRequest
             'items.*.empty_returned' => 'required|integer|min:0|lte:items.*.quantity',
             // Record only: the cylinder the customer gave (empty = same size and regulator as sold)
             'items.*.empty_cylinder_size_id' => 'nullable|exists:cylinder_sizes,id',
-            'items.*.empty_regulator_number' => 'nullable|integer|in:20,22',
+            'items.*.empty_regulator_number' => 'nullable|integer|in:'.implode(',', Stock::REGULATORS),
 
             // Products sold on the same bill (optional). If sent, they replace the old products ([] removes all).
             // Optional service / repair charges on the same bill

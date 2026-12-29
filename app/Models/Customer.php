@@ -12,8 +12,8 @@ class Customer extends Model
     // Each customer belongs to one branch: branch users only see their own branch's customers
     use BelongsToBranch;
 
-    // domestic = buys for home, commercial = buys for a shop / hotel
-    public const TYPES = ['domestic', 'commercial'];
+    // domestic = buys for home, commercial = buys for a shop / hotel, parchun = loose gas buyer
+    public const TYPES = ['domestic', 'commercial', 'parchun'];
 
     // own = customer's own cylinders, ours = we issued our cylinders to the customer
     public const OWNERSHIP = ['own', 'ours'];
@@ -27,6 +27,7 @@ class Customer extends Model
         'address',
         'notes',      // important info about the customer, shown in the sale form
         'cylinder_ownership',
+        'own_regulator',      // regulator number of the customer's own cylinder (own cylinders only)
         'issued_cylinders',   // our cylinders the customer keeps permanently
         'security_deposit',   // deposit taken for those cylinders
         'status',
@@ -34,6 +35,7 @@ class Customer extends Model
 
     protected $casts = [
         'status' => 'boolean',
+        'own_regulator' => 'integer',
         'issued_cylinders' => 'integer',
         'security_deposit' => 'decimal:2',
     ];

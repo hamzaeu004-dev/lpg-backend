@@ -7,7 +7,7 @@ use App\Services\CommitteeService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-/** Installment received (with an amount) or pot given (the amount is always the full pot) */
+/** Installment received from a member, or committee money given to a member */
 class CommitteeMoneyRequest extends FormRequest
 {
     public function authorize(): bool
@@ -18,10 +18,12 @@ class CommitteeMoneyRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'amount' => [$this->routeIs('committees.collect') ? 'required' : 'exclude', 'numeric', 'min:1'],
+            'amount' => ['required', 'numeric', 'min:1'],
             'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.CommitteeService::today()->toDateString()],
             'payment_method' => ['required', Rule::in(CommitteePayment::PAYMENT_METHODS)],
             'note' => 'nullable|string|max:255',
+            // Collect only: the member pays many installments (or the whole committee) at once
+            'advance' => 'nullable|boolean',
         ];
     }
 

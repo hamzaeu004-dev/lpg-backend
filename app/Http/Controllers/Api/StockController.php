@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Stock\StoreOpeningStockRequest;
 use App\Models\Stock;
+use App\Services\CylinderValueService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,15 +26,18 @@ class StockController extends Controller
         ]);
 
         try {
+            $filledValues = app(CylinderValueService::class)->filledValues();
+
             $stocks = Stock::with(['branch:id,name,code', 'cylinderSize'])
                 ->when($filters['branch_id'] ?? null, fn ($q, $id) => $q->where('branch_id', $id))
                 ->orderBy('branch_id')
                 ->orderBy('cylinder_size_id')
                 ->orderBy('regulator_number')
                 ->get()
-                ->map(function ($stock) {
+                ->map(function ($stock) use ($filledValues) {
                     // Money value of this row: filled x filled value + empty x empty value
-                    $filledValue = round($stock->filled_quantity * (float) $stock->cylinderSize->filled_value, 2);
+                    $filledUnit = $filledValues[$stock->cylinder_size_id] ?? 0;
+                    $filledValue = round($stock->filled_quantity * $filledUnit, 2);
                     $emptyValue = round($stock->empty_quantity * (float) $stock->cylinderSize->empty_value, 2);
 
                     return [
@@ -47,7 +51,7 @@ class StockController extends Controller
                         'filled_quantity' => $stock->filled_quantity,
                         'empty_quantity' => $stock->empty_quantity,
                         'total_cylinders' => $stock->filled_quantity + $stock->empty_quantity,
-                        'filled_unit_value' => (float) $stock->cylinderSize->filled_value,
+                        'filled_unit_value' => $filledUnit,
                         'empty_unit_value' => (float) $stock->cylinderSize->empty_value,
                         'filled_value' => $filledValue,
                         'empty_value' => $emptyValue,

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Purchase;
 
+use App\Models\Stock;
 use App\Models\SupplierTransaction;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -27,7 +28,7 @@ class UpdatePurchaseRequest extends FormRequest
             // Items are optional, but if sent, every item must be complete
             'items' => 'sometimes|required|array|min:1',
             'items.*.cylinder_size_id' => 'required|exists:cylinder_sizes,id',
-            'items.*.regulator_number' => 'required|integer|in:20,22',
+            'items.*.regulator_number' => 'required|integer|in:'.implode(',', Stock::REGULATORS),
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.rate_per_cylinder' => 'nullable|numeric|min:0.01',
 

@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers\Api;
 
+use Illuminate\Validation\Rule;
+use Illuminate\Support\Carbon;
+use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Committee\CommitteeMoneyRequest;
 use App\Http\Requests\Committee\SaveCommitteeRequest;
 use App\Models\Committee;
 use App\Models\CommitteeMember;
 use App\Models\CommitteePayment;
+use App\Models\CommitteePayout;
 use App\Services\CommitteeService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +20,7 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * Committees of the owner: members pay an installment every month or every day, and the parchi decides who takes the pot.
+ * Committees of the owner: every member pays an own installment (monthly or daily) and gets the own share back.
  * Separate from the shop: nothing here goes into the Day Book, sales or expenses.
  */
 class CommitteeController extends Controller
@@ -28,7 +32,7 @@ class CommitteeController extends Controller
     public function index(): JsonResponse
     {
         try {
-            $committees = Committee::with('members.payments')
+            $committees = Committee::with('members.payments', 'members.payouts')
                 ->latest('id')
                 ->get()
                 ->map(fn ($c) => $this->committees->details($c));
@@ -52,7 +56,7 @@ class CommitteeController extends Controller
     public function show($id): JsonResponse
     {
         try {
-            $committee = Committee::with('members.payments')->findOrFail($id);
+            $committee = Committee::with('members.payments', 'members.payouts')->findOrFail($id);
 
             $payments = CommitteePayment::with('creator:id,name')
                 ->whereIn('committee_member_id', $committee->members->pluck('id'))
@@ -87,12 +91,8 @@ class CommitteeController extends Controller
             $committee = DB::transaction(function () use ($request) {
                 $committee = Committee::create($request->committeeData() + ['created_by' => $request->user()->id]);
 
-                foreach ($request->validated('members') as $member) {
-                    $committee->members()->create([
-                        'name' => $member['name'],
-                        'phone' => $member['phone'] ?? null,
-                        'turn' => $member['turn'],
-                    ]);
+                foreach (array_values($request->validated('members')) as $i => $member) {
+                    $committee->members()->create($this->memberData($member, $i));
                 }
 
                 return $committee;
@@ -114,8 +114,8 @@ class CommitteeController extends Controller
     }
 
     /**
-     * Before the first money: everything can change.
-     * After it: only names, phones, the note, and the turns of members who did not take the pot yet.
+     * Members can be added at any time. After the first money the days, start and rounds are fixed, and so is
+     * the installment of a member with money. A member with money cannot be removed.
      */
     public function update(SaveCommitteeRequest $request, $id): JsonResponse
     {
@@ -123,7 +123,7 @@ class CommitteeController extends Controller
             DB::transaction(function () use ($request, $id) {
                 $committee = Committee::lockForUpdate()->findOrFail($id);
                 $old = $committee->members()->lockForUpdate()->get()->keyBy('id');
-                $rows = collect($request->validated('members'));
+                $rows = collect($request->validated('members'))->values();
                 $keptIds = $rows->pluck('id')->filter()->all();
 
                 if (array_diff($keptIds, $old->keys()->all())) {
@@ -131,33 +131,29 @@ class CommitteeController extends Controller
                 }
 
                 $data = $request->committeeData();
-                if ($committee->hasStarted()) {
-                    $sameMembers = count($keptIds) === $rows->count() && count($keptIds) === $old->count();
-                    if (! $sameMembers
-                        || (float) $data['installment_amount'] !== (float) $committee->installment_amount
-                        || (int) $data['round_days'] !== (int) $committee->round_days
-                        || $data['start_date'] !== $committee->start_date->toDateString()) {
-                        throw ValidationException::withMessages([
-                            'members' => 'This committee has started: only names, phone numbers and the note can change.',
-                        ]);
-                    }
+                if ($committee->hasStarted()
+                    && ((int) $data['round_days'] !== (int) $committee->round_days
+                        || (int) $data['total_rounds'] !== $this->committees->rounds($committee)
+                        || $data['start_date'] !== $committee->start_date->toDateString())) {
+                    throw ValidationException::withMessages([
+                        'members' => 'This committee has started: the days, start date and number of committees cannot change.',
+                    ]);
+                }
 
-                    foreach ($rows as $row) {
-                        $member = $old[$row['id']];
-                        if ($member->paid_out_on && $member->turn !== (int) $row['turn']) {
-                            throw ValidationException::withMessages(['members' => "{$member->name} has already taken the pot, so this turn cannot change."]);
-                        }
+                foreach ($old->filter->hasMoney() as $member) {
+                    $row = $rows->firstWhere('id', $member->id);
+                    if (! $row) {
+                        throw ValidationException::withMessages(['members' => "{$member->name} has money in this committee and cannot be removed."]);
+                    }
+                    if ((float) $row['installment_amount'] !== $this->committees->installment($committee, $member)) {
+                        throw ValidationException::withMessages(['members' => "{$member->name} has money in this committee, so the installment cannot change."]);
                     }
                 }
 
                 $committee->update($data);
-                $committee->members()->whereNotIn('id', $keptIds)->delete();
-                foreach ($rows as $row) {
-                    $committee->members()->updateOrCreate(['id' => $row['id'] ?? null], [
-                        'name' => $row['name'],
-                        'phone' => $row['phone'] ?? null,
-                        'turn' => $row['turn'],
-                    ]);
+                $committee->members()->whereNotIn('id', $keptIds)->get()->each->delete();
+                foreach ($rows as $i => $row) {
+                    $committee->members()->updateOrCreate(['id' => $row['id'] ?? null], $this->memberData($row, $i));
                 }
             });
 
@@ -189,17 +185,24 @@ class CommitteeController extends Controller
     }
 
     /** Only a committee without any money can be deleted */
-    public function destroy($id): JsonResponse
+    public function destroy(Request $request, $id): JsonResponse
     {
         try {
-            DB::transaction(function () use ($id) {
+            DB::transaction(function () use ($request, $id) {
                 $committee = Committee::lockForUpdate()->findOrFail($id);
-                if ($committee->hasStarted()) {
+                // A committee with money in it goes only when its name is typed to confirm
+                if ($committee->hasStarted() && trim((string) $request->input('confirm_name')) !== trim($committee->name)) {
                     throw ValidationException::withMessages([
-                        'committee' => 'This committee has payments. Delete its payments first.',
+                        'committee' => 'This committee has payments. Type its name exactly to delete it.',
                     ]);
                 }
-                $committee->delete(); // its members go with it
+                foreach ($committee->members as $member) {
+                    // One by one, so the Recycle Bin keeps a copy of each
+                    $member->payments->each->delete();
+                    $member->payouts->each->delete();
+                    $member->delete();
+                }
+                $committee->delete();
             });
 
             return response()->json([
@@ -236,13 +239,22 @@ class CommitteeController extends Controller
             $payment = DB::transaction(function () use ($request, $memberId) {
                 // Locked, so two requests at once cannot take more than the member owes
                 $member = CommitteeMember::lockForUpdate()->findOrFail($memberId);
-                $remaining = round($this->committees->pot($member->committee) - (float) $member->payments()->sum('amount'), 2);
+                $remaining = round($this->committees->share($member->committee, $member) - (float) $member->payments()->sum('amount'), 2);
 
                 if (round((float) $request->validated('amount'), 2) > $remaining) {
                     throw ValidationException::withMessages([
                         'amount' => $remaining > 0
                             ? 'Only Rs '.number_format($remaining).' is left for this member until the committee ends.'
                             : 'This member has already paid every installment.',
+                    ]);
+                }
+
+                // One qist a day. A second one on the same date is only for a short amount, or a lump sum asked for as one.
+                if (! $request->boolean('advance')
+                    && $member->payments()->whereDate('payment_date', $request->validated('date'))->exists()
+                    && $this->committees->dueNow($member->committee, $member) <= 0) {
+                    throw ValidationException::withMessages([
+                        'amount' => 'Qist of this date is already received from this member and nothing is short.',
                     ]);
                 }
 
@@ -283,44 +295,128 @@ class CommitteeController extends Controller
         }
     }
 
+    /** Tick sheet of one date (?date=Y-m-d, default today) */
+    public function sheet(Request $request, $id): JsonResponse
+    {
+        // Outside try: a wrong date returns Laravel's normal 422 response
+        $data = $request->validate(['date' => 'nullable|date_format:Y-m-d']);
+
+        try {
+            $committee = Committee::with('members.payments')->findOrFail($id);
+            $date = $data['date'] ?? CommitteeService::today()->toDateString();
+
+            return response()->json([
+                'status' => true,
+                'message' => 'Sheet retrieved successfully.',
+                'data' => ['date' => $date, 'members' => (object) $this->committees->sheet($committee, Carbon::parse($date))],
+            ], 200);
+
+        } catch (ModelNotFoundException $e) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Committee not found.',
+            ], 404);
+
+        } catch (Throwable $e) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Unable to fetch the sheet.',
+                'error' => config('app.debug') ? $e->getMessage() : null,
+            ], 500);
+        }
+    }
+
+    /** Save all ticked members at once: each pays what is left of that day's (or month's) qist */
+    public function collectMany(Request $request, $id): JsonResponse
+    {
+        $data = $request->validate([
+            'date' => 'required|date_format:Y-m-d|before_or_equal:'.CommitteeService::today()->toDateString(),
+            'payment_method' => ['required', Rule::in(CommitteePayment::PAYMENT_METHODS)],
+            'member_ids' => 'required|array|min:1',
+            'member_ids.*' => 'integer|distinct',
+        ]);
+
+        try {
+            $saved = DB::transaction(function () use ($request, $data, $id) {
+                $committee = Committee::findOrFail($id);
+                // Locked, so the same tick saved twice at once is taken only one time
+                $committee->setRelation('members', $committee->members()->lockForUpdate()->get()->load('payments'));
+                $sheet = $this->committees->sheet($committee, Carbon::parse($data['date']));
+                $saved = [];
+
+                foreach ($committee->members->whereIn('id', $data['member_ids']) as $member) {
+                    $due = $sheet[$member->id]['due'] ?? 0;
+                    if ($due <= 0) {
+                        continue;
+                    }
+                    $saved[] = $member->payments()->create([
+                        'amount' => $due,
+                        'payment_date' => $data['date'],
+                        'payment_method' => $data['payment_method'],
+                        'created_by' => $request->user()->id,
+                    ]);
+                }
+
+                if (! $saved) {
+                    throw ValidationException::withMessages(['member_ids' => 'Nothing to save: the ticked members have already paid for this date.']);
+                }
+
+                return $saved;
+            });
+
+            return response()->json([
+                'status' => true,
+                'message' => count($saved).' qist saved, Rs '.number_format(collect($saved)->sum('amount')).'.',
+            ], 201);
+
+        } catch (ModelNotFoundException $e) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Committee not found.',
+            ], 404);
+
+        } catch (ValidationException $e) {
+            return response()->json([
+                'status' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
+
+        } catch (Throwable $e) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Unable to save the ticked qist.',
+                'error' => config('app.debug') ? $e->getMessage() : null,
+            ], 500);
+        }
+    }
+
     /**
-     * Give the whole pot to the member whose name came out in the draw (parchi).
-     * One pot per round and once per share. The member must have paid everything up to today. The member gets the turn of that round;
-     * whoever had it takes the member's old turn.
+     * Give committee money to a member: the whole share or a part of it. There is no fixed turn.
+     * A member who is short can get it too; the short amount stays in their ledger to be adjusted.
      */
     public function payOut(CommitteeMoneyRequest $request, $memberId): JsonResponse
     {
         try {
             $member = DB::transaction(function () use ($request, $memberId) {
-                // The committee is locked, so two pots cannot be given for the same round
-                $committee = Committee::lockForUpdate()->findOrFail(CommitteeMember::findOrFail($memberId)->committee_id);
-                $member = $committee->members->find($memberId);
-                $round = $this->committees->potRound($committee);
+                // Locked, so two requests at once cannot give more than the share
+                $member = CommitteeMember::lockForUpdate()->findOrFail($memberId);
+                $committee = $member->committee;
 
-                if ($member->paid_out_on) {
-                    throw ValidationException::withMessages(['member' => "{$member->name} has already taken the pot."]);
-                }
-                if (! $round) {
+                $left = round($this->committees->share($committee, $member) - (float) $member->payouts()->sum('amount'), 2);
+                if (round((float) $request->validated('amount'), 2) > $left) {
                     throw ValidationException::withMessages([
-                        'member' => 'No pot can be given now. The next one is on '.$this->committees->nextPotDate($committee)?->format('j M Y').'.',
+                        'amount' => $left > 0 ? 'Only Rs '.number_format($left).' is left to give to this member.' : 'This member already got the whole committee.',
                     ]);
                 }
 
-                $due = $this->committees->dueNow($committee, $member);
-                if ($due > 0) {
-                    throw ValidationException::withMessages([
-                        'member' => "{$member->name} is short by Rs ".number_format($due).'. Collect it first, then give the pot.',
-                    ]);
-                }
-
-                $committee->members->firstWhere('turn', $round)->update(['turn' => $member->turn]);
-
-                $member->update([
-                    'turn' => $round,
-                    'paid_out_on' => $request->validated('date'),
-                    'paid_out_amount' => $this->committees->pot($committee),
-                    'paid_out_method' => $request->validated('payment_method'),
-                    'paid_out_note' => $request->validated('note'),
+                $member->payouts()->create([
+                    'round' => $this->committees->openRounds($committee) ?: null,
+                    'amount' => $request->validated('amount'),
+                    'paid_on' => $request->validated('date'),
+                    'payment_method' => $request->validated('payment_method'),
+                    'note' => $request->validated('note'),
+                    'created_by' => $request->user()->id,
                 ]);
 
                 return $member;
@@ -328,8 +424,8 @@ class CommitteeController extends Controller
 
             return response()->json([
                 'status' => true,
-                'message' => "Pot given to {$member->name}.",
-            ], 200);
+                'message' => "Committee given to {$member->name}.",
+            ], 201);
 
         } catch (ModelNotFoundException $e) {
             return response()->json([
@@ -347,38 +443,33 @@ class CommitteeController extends Controller
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to save the pot.',
+                'message' => 'Unable to save the committee money.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
     }
 
-    /** The pot was marked as given by mistake */
-    public function undoPayOut($memberId): JsonResponse
+    /** Committee money was saved as given by mistake */
+    public function undoPayOut($payoutId): JsonResponse
     {
         try {
-            CommitteeMember::whereNotNull('paid_out_on')->findOrFail($memberId)->update([
-                'paid_out_on' => null,
-                'paid_out_amount' => null,
-                'paid_out_method' => null,
-                'paid_out_note' => null,
-            ]);
+            CommitteePayout::findOrFail($payoutId)->delete();
 
             return response()->json([
                 'status' => true,
-                'message' => 'The pot is marked as not given.',
+                'message' => 'The given money is removed.',
             ], 200);
 
         } catch (ModelNotFoundException $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'This member has not taken the pot.',
+                'message' => 'Entry not found.',
             ], 404);
 
         } catch (Throwable $e) {
             return response()->json([
                 'status' => false,
-                'message' => 'Unable to change the pot.',
+                'message' => 'Unable to remove it.',
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
@@ -407,5 +498,15 @@ class CommitteeController extends Controller
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
+    }
+
+    private function memberData(array $row, int $index): array
+    {
+        return [
+            'name' => $row['name'],
+            'phone' => $row['phone'] ?? null,
+            'installment_amount' => $row['installment_amount'],
+            'turn' => $index + 1,
+        ];
     }
 }

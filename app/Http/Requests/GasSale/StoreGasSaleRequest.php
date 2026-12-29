@@ -27,6 +27,7 @@ class StoreGasSaleRequest extends FormRequest
             'new_customer.phone' => 'required_with:new_customer|string|max:20|unique:customers,phone',
             'new_customer.type' => ['nullable', Rule::in(Customer::TYPES)],
             'new_customer.address' => 'nullable|string',
+            'new_customer.opening_balance' => 'nullable|numeric|min:0|max:99999999', // old dues from before
             'sale_date' => 'required|date',
             'quantity_kg' => 'required|numeric|min:0',   // e.g. 0.5, 1, 5 (0 = only products on this bill)
             // price per kg; can be 0 only on a products-only bill (0 kg)

@@ -26,7 +26,7 @@ return [
         'suppliers' => ['label' => 'Suppliers', 'actions' => ['view', 'create', 'update', 'delete']],
         'supplier-payments' => ['label' => 'Supplier Payments', 'actions' => ['view', 'create', 'update', 'delete']],
         // 'transfer' = send cylinders to another branch and receive them
-        'stock' => ['label' => 'Assets & Stock', 'actions' => ['view', 'create', 'update', 'delete', 'transfer']],
+        'stock' => ['label' => 'Stock', 'actions' => ['view', 'create', 'update', 'delete', 'transfer']],
         // 'sell' = sell products only (spare parts) from the Products page
         'products' => ['label' => 'Products', 'actions' => ['view', 'create', 'update', 'delete', 'sell']],
         'expenses' => ['label' => 'Expense', 'actions' => ['view', 'create', 'update', 'delete']],
@@ -37,6 +37,12 @@ return [
         'milk-purchases' => ['label' => 'Milk Purchase, Suppliers & Report', 'actions' => ['view', 'create', 'update', 'delete']],
         // The owner's own committees, separate from the shop. No other role gets it by default.
         'committees' => ['label' => 'Committee', 'actions' => ['view', 'create', 'update', 'delete']],
+        // Vehicles and what is spent on them (fuel, repair, documents, driver salary). Owner only by default.
+        'vehicles' => ['label' => 'Vehicles', 'actions' => ['view', 'create', 'update', 'delete']],
+        // What the business owns and what it is worth. Owner only by default.
+        'assets' => ['label' => 'Assets', 'actions' => ['view', 'create', 'update', 'delete']],
+        // Staff, their salary and advances. Owner only by default.
+        'payroll' => ['label' => 'Payroll', 'actions' => ['view', 'create', 'update', 'delete']],
         'branches' => ['label' => 'Branches', 'actions' => ['view', 'create', 'update', 'delete']],
         // Day Book: 'close' = count the cash and send the day, 'approve' = approve / send back (manager)
         'day-book' => ['label' => 'Day Book', 'actions' => ['view', 'close', 'approve']],
@@ -61,7 +67,7 @@ return [
             'is_system' => false,
             'permissions' => '*',
             'except_actions' => ['delete'],
-            'except_pages' => ['users', 'roles', 'committees'],
+            'except_pages' => ['users', 'roles', 'committees', 'vehicles', 'assets', 'payroll'],
         ],
         'salesman' => [
             'name' => 'Salesman',

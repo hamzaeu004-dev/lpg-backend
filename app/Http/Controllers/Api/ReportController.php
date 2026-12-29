@@ -10,6 +10,7 @@ use App\Models\GasSale;
 use App\Models\Purchase;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\StaffPayment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -47,7 +48,9 @@ class ReportController extends Controller
             $gasSalesTotal = (float) (clone $gasSales)->sum('total_amount');
             $refillTotal = (float) (clone $purchases)->where('purchase_type', Purchase::TYPE_REFILL)->sum('total_amount');
             $newCylinderTotal = (float) (clone $purchases)->where('purchase_type', Purchase::TYPE_NEW_CYLINDER)->sum('total_amount');
-            $expensesTotal = (float) (clone $expenses)->sum('amount');
+            $salaries = StaffPayment::expenseBetween($from, $to, $branchId);
+            $salaryTotal = (float) (clone $salaries)->sum(DB::raw('amount + advance_deducted'));
+            $expensesTotal = (float) (clone $expenses)->sum('amount') + $salaryTotal;
             $salesTotal = $cylinderSalesTotal + $gasSalesTotal;
             $purchasesTotal = $refillTotal + $newCylinderTotal;
 
@@ -86,6 +89,14 @@ class ReportController extends Controller
                 ->get()
                 ->map(fn ($r) => ['category' => $r->category, 'entries' => (int) $r->entries, 'amount' => round((float) $r->amount, 2)]);
 
+            // Payroll salaries are one more line of the categories
+            if ($salaryTotal > 0) {
+                $byCategory = $byCategory
+                    ->push(['category' => 'Staff Salary (Payroll)', 'entries' => (clone $salaries)->count(), 'amount' => round($salaryTotal, 2)])
+                    ->sortByDesc('amount')
+                    ->values();
+            }
+
             // Top 10 customers by sales (cylinder + gas) in the range
             $topCustomers = DB::query()
                 ->fromSub(
@@ -106,7 +117,8 @@ class ReportController extends Controller
                 $sales = (float) Sale::where('branch_id', $b->id)->whereBetween('sale_date', [$from, $to])->sum('total_amount')
                     + (float) GasSale::where('branch_id', $b->id)->whereBetween('sale_date', [$from, $to])->sum('total_amount');
                 $purchases = (float) Purchase::where('branch_id', $b->id)->whereBetween('purchase_date', [$from, $to])->sum('total_amount');
-                $expenses = (float) Expense::where('branch_id', $b->id)->whereBetween('expense_date', [$from, $to])->sum('amount');
+                $expenses = (float) Expense::where('branch_id', $b->id)->whereBetween('expense_date', [$from, $to])->sum('amount')
+                    + (float) StaffPayment::expenseBetween($from, $to, $b->id)->sum(DB::raw('amount + advance_deducted'));
 
                 return [
                     'branch' => $b->name,
@@ -185,6 +197,7 @@ class ReportController extends Controller
         $sum(GasSale::query(), 'sale_date', 'total_amount', 'sales');
         $sum(Purchase::query(), 'purchase_date', 'total_amount', 'purchases');
         $sum(Expense::query(), 'expense_date', 'amount', 'expenses');
+        $sum(StaffPayment::where('type', StaffPayment::SALARY), 'payment_date', 'amount + advance_deducted', 'expenses');
 
         return array_values($months);
     }

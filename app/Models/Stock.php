@@ -7,6 +7,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class Stock extends Model
 {
+    /** Regulator numbers the shop uses. Add a new number here only, the forms read it from the API rules. */
+    public const REGULATORS = [20, 21, 22];
+
     // Branch users only see their own branch rows
     use BelongsToBranch;
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\Stock;
 use App\Http\Controllers\Controller;
 use App\Models\OpenCylinder;
 use App\Services\OpenCylinderService;
@@ -74,7 +75,7 @@ class OpenCylinderController extends Controller
         $validated = $request->validate([
             'branch_id' => 'required|exists:branches,id',
             'cylinder_size_id' => 'required|exists:cylinder_sizes,id',
-            'regulator_number' => 'required|integer|in:20,22',
+            'regulator_number' => 'required|integer|in:'.implode(',', Stock::REGULATORS),
             'opened_on' => 'required|date',
             'description' => 'nullable|string|max:255',
         ]);

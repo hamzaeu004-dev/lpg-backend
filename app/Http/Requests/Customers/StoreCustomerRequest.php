@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Customers;
 
 use App\Models\Customer;
+use App\Models\Stock;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -34,6 +35,7 @@ class StoreCustomerRequest extends FormRequest
             'address' => 'nullable|string',
             'notes' => 'nullable|string|max:1000',
             'cylinder_ownership' => ['sometimes', Rule::in(Customer::OWNERSHIP)],   // not sent = own
+            'own_regulator' => 'sometimes|nullable|integer|in:'.implode(',', Stock::REGULATORS),
             'issued_cylinders' => 'sometimes|integer|min:0',
             'security_deposit' => 'sometimes|numeric|min:0',
             'status' => 'sometimes|boolean',

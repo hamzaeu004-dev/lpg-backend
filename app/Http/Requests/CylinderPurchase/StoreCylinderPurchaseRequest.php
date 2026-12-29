@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\CylinderPurchase;
 
+use App\Models\Stock;
 use App\Models\SupplierTransaction;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -25,7 +26,7 @@ class StoreCylinderPurchaseRequest extends FormRequest
             // Each item = new cylinders of one size + regulator, filled or empty
             'items' => 'required|array|min:1',
             'items.*.cylinder_size_id' => 'required|exists:cylinder_sizes,id',
-            'items.*.regulator_number' => 'required|integer|in:20,22',
+            'items.*.regulator_number' => 'required|integer|in:'.implode(',', Stock::REGULATORS),
             'items.*.condition' => 'required|in:filled,empty',
             'items.*.quantity' => 'required|integer|min:1',
             // Price of one cylinder body (or the full combined price if the supplier gives one price)

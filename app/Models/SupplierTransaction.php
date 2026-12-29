@@ -51,11 +51,13 @@ class SupplierTransaction extends Model
         'payment_method',
         'reference_no',
         'description',
+        'is_opening',     // old dues from before the software
     ];
 
     protected $casts = [
         'transaction_date' => 'date:Y-m-d',
         'amount' => 'decimal:2',
+        'is_opening' => 'boolean',
     ];
 
     public function supplier()

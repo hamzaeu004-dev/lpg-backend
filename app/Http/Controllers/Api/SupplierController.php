@@ -8,12 +8,19 @@ use App\Http\Requests\Suppliers\UpdateSupplierRequest;
 use App\Models\Purchase;
 use App\Models\Supplier;
 use App\Models\SupplierTransaction;
+use App\Services\SupplierLedgerService;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class SupplierController extends Controller
 {
+    public function __construct(private SupplierLedgerService $ledger)
+    {
+    }
+
     // All suppliers, each with "balance" = amount we still owe them
     public function index(): JsonResponse
     {
@@ -21,10 +28,12 @@ class SupplierController extends Controller
             $suppliers = Supplier::query()
                 ->withSum(['transactions as total_debit' => fn ($q) => $q->where('type', 'debit')], 'amount')
                 ->withSum(['transactions as total_credit' => fn ($q) => $q->where('type', 'credit')], 'amount')
+                ->withSum(['transactions as opening_balance' => fn ($q) => $q->where('is_opening', true)], 'amount')
                 ->latest()
                 ->get()
                 ->each(function ($supplier) {
                     $supplier->setAttribute('balance', round((float) $supplier->total_debit - (float) $supplier->total_credit, 2));
+                    $supplier->opening_balance = round((float) $supplier->opening_balance, 2);
                     unset($supplier->total_debit, $supplier->total_credit);
                 });
 
@@ -46,7 +55,17 @@ class SupplierController extends Controller
     public function store(StoreSupplierRequest $request): JsonResponse
     {
         try {
-            $supplier = Supplier::create($request->validated());
+            // Old dues are a ledger entry, not a supplier column
+            $data = $request->validated();
+            $opening = round((float) ($data['opening_balance'] ?? 0), 2);
+            unset($data['opening_balance']);
+
+            $supplier = DB::transaction(function () use ($data, $opening) {
+                $supplier = Supplier::create($data);
+                $this->setOpeningBalance($supplier, $opening);
+
+                return $supplier;
+            });
 
             return response()->json([
                 'status' => true,
@@ -92,8 +111,24 @@ class SupplierController extends Controller
     public function update(UpdateSupplierRequest $request, $id): JsonResponse
     {
         try {
-            $supplier = Supplier::findOrFail($id);
-            $supplier->update($request->validated());
+            $data = $request->validated();
+            $hasOpening = array_key_exists('opening_balance', $data);
+            $opening = round((float) ($data['opening_balance'] ?? 0), 2);
+            unset($data['opening_balance']);
+
+            $supplier = DB::transaction(function () use ($id, $data, $hasOpening, $opening) {
+                $supplier = Supplier::findOrFail($id);
+                $supplier->update($data);
+
+                if ($hasOpening) {
+                    $this->ledger->lockSupplier($supplier->id);
+                    $this->setOpeningBalance($supplier, $opening);
+                    // Lowering it must not leave us in advance
+                    $this->ledger->ensureNotNegative($supplier->id, 'opening_balance');
+                }
+
+                return $supplier;
+            });
 
             return response()->json([
                 'status' => true,
@@ -106,6 +141,13 @@ class SupplierController extends Controller
                 'status' => false,
                 'message' => 'Supplier not found.',
             ], 404);
+
+        } catch (ValidationException $e) {
+            return response()->json([
+                'status' => false,
+                'message' => $e->getMessage(),
+                'errors' => $e->errors(),
+            ], 422);
 
         } catch (Throwable $e) {
             return response()->json([
@@ -150,5 +192,28 @@ class SupplierController extends Controller
                 'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
+    }
+
+    /**
+     * Old dues from before the software: one debit row (is_opening) in the supplier ledger.
+     * 0 removes it. Call inside a DB transaction.
+     */
+    private function setOpeningBalance(Supplier $supplier, float $amount): void
+    {
+        if ($amount <= 0) {
+            SupplierTransaction::where('supplier_id', $supplier->id)->where('is_opening', true)->delete();
+
+            return;
+        }
+
+        SupplierTransaction::updateOrCreate(
+            ['supplier_id' => $supplier->id, 'is_opening' => true],
+            [
+                'type' => 'debit',
+                'amount' => $amount,
+                'transaction_date' => $supplier->created_at?->toDateString() ?? now()->toDateString(),
+                'description' => 'Opening balance (old dues)',
+            ]
+        );
     }
 }

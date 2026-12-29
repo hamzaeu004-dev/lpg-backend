@@ -100,13 +100,27 @@ class GasSaleController extends Controller
 
                 // Walk-in registered on the spot: create the customer first, then the sale goes to their ledger
                 if (! empty($validated['new_customer'])) {
-                    $customerId = Customer::create([
+                    $customer = Customer::create([
                         'branch_id' => $branch->id,   // the customer belongs to the branch that sold
                         'name' => $validated['new_customer']['name'],
                         'phone' => $validated['new_customer']['phone'],
-                        'type' => $validated['new_customer']['type'] ?? 'domestic',
+                        'type' => $validated['new_customer']['type'] ?? 'parchun',
                         'address' => $validated['new_customer']['address'] ?? null,
-                    ])->id;
+                    ]);
+                    $customerId = $customer->id;
+
+                    // Old dues: the same ledger row as on the Customers page
+                    $opening = round((float) ($validated['new_customer']['opening_balance'] ?? 0), 2);
+                    if ($opening > 0) {
+                        CustomerTransaction::create([
+                            'customer_id' => $customer->id,
+                            'type' => 'debit',
+                            'amount' => $opening,
+                            'transaction_date' => $customer->created_at->toDateString(),
+                            'description' => 'Opening balance (old dues)',
+                            'is_opening' => true,
+                        ]);
+                    }
                 }
 
                 // Lock the customer (for the ledger balance)

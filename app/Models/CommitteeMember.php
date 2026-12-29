@@ -4,24 +4,20 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-/** One share of a committee. The paid_out_* columns are filled when this share takes the pot. */
+/** One member (or one share) of a committee, with an own installment */
 class CommitteeMember extends Model
 {
     protected $fillable = [
         'committee_id',
         'name',
         'phone',
-        'turn',
-        'paid_out_on',
-        'paid_out_amount',
-        'paid_out_method',
-        'paid_out_note',
+        'installment_amount', // per month or per day
+        'turn',               // place in the list
     ];
 
     protected $casts = [
+        'installment_amount' => 'decimal:2',
         'turn' => 'integer',
-        'paid_out_on' => 'date:Y-m-d',
-        'paid_out_amount' => 'decimal:2',
     ];
 
     public function committee()
@@ -32,5 +28,15 @@ class CommitteeMember extends Model
     public function payments()
     {
         return $this->hasMany(CommitteePayment::class);
+    }
+
+    public function payouts()
+    {
+        return $this->hasMany(CommitteePayout::class)->orderBy('paid_on')->orderBy('id');
+    }
+
+    public function hasMoney(): bool
+    {
+        return $this->payments()->exists() || $this->payouts()->exists();
     }
 }

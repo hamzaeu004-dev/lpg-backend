@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\CylinderPurchase;
 
+use App\Models\Stock;
 use App\Models\SupplierTransaction;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -24,7 +25,7 @@ class UpdateCylinderPurchaseRequest extends FormRequest
 
             'items' => 'sometimes|required|array|min:1',
             'items.*.cylinder_size_id' => 'required|exists:cylinder_sizes,id',
-            'items.*.regulator_number' => 'required|integer|in:20,22',
+            'items.*.regulator_number' => 'required|integer|in:'.implode(',', Stock::REGULATORS),
             'items.*.condition' => 'required|in:filled,empty',
             'items.*.quantity' => 'required|integer|min:1',
             // Required for a priced purchase (checked in the controller); a "price pending" one has no prices

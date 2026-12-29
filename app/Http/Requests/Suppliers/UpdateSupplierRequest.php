@@ -28,6 +28,7 @@ class UpdateSupplierRequest extends FormRequest
             'email' => 'sometimes|nullable|email|max:255',
             'address' => 'sometimes|nullable|string',
             'status' => 'sometimes|boolean',
+            'opening_balance' => 'sometimes|nullable|numeric|min:0|max:999999999',
         ];
     }
 }

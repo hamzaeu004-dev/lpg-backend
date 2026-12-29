@@ -51,7 +51,7 @@ return [
     */
 
     // Login token expires after this many minutes (default 7 days); the user then logs in again
-    'expiration' => env('SANCTUM_EXPIRATION', 60 * 20 ),
+    'expiration' => env('SANCTUM_EXPIRATION', 60 * 19 ),
 
     /*
     |--------------------------------------------------------------------------
